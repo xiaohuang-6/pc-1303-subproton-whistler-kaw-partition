@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""20/20 adversarial tamper suite for PC-1303 verifier and manifest.
+"""26/26 adversarial tamper suite for PC-1303 verifier and manifest.
 
 Each test mutates a single certificate, physical assumption, EPS bin count,
-audit field, or manifest digest (or invokes python3 -O) and asserts BOTH failure
+audit field, rounded Arb value, conditional-packet invariant, or manifest digest
+(or invokes python3 -O / PYTHONOPTIMIZE=1) and asserts BOTH failure
 AND an exact expected error substring.
 
 License: Apache-2.0
@@ -191,7 +192,67 @@ def main() -> None:
             raise RuntimeError(proc.stderr)
     expect_err("20_python_O_refused", t20, "Optimized Python (-O / -OO) is refused")
 
-    print("TAMPER_TESTS_REJECTED=20/20")
+    # 21. PYTHONOPTIMIZE=1 refusal
+    def t21():
+        import os
+        env = dict(os.environ)
+        env["PYTHONOPTIMIZE"] = "1"
+        proc = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "verify.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr)
+    expect_err("21_pythonoptimize_refused", t21, "Optimized Python (-O / -OO) is refused")
+
+    # 22. Arb rounding containment tampered (old truncated -0.129854498 vs rounded -0.129854499)
+    def t22():
+        c = copy.deepcopy(certs)
+        c["arb_80dps"]["rounded_report_checks"]["chen13_printed_coeff_minus2"] = {
+            "rounded": "-0.129854498",
+            "dp": 9,
+            "interval": ["-0.1298544985", "-0.1298544975"],
+        }
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("22_arb_rounding_containment", t22, "arb rounding containment failed")
+
+    # 23. Exact 3x3 unmagnetized-ion determinant damping formula tampered
+    def t23():
+        c = copy.deepcopy(certs)
+        c["sympy_proofs"]["thm2_unmag_full_gamma_over_omega"] = "-2*gi_s/bi_s"
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("23_unmag_exact_det_damping", t23, "Theorem 2 exact determinant damping mismatch")
+
+    # 24. High-beta 60deg profile bound tampered to claim a finite UB < 1
+    def t24():
+        c = copy.deepcopy(certs)
+        c["statistics"]["profile_likelihood_bounds"]["sim_rK0p786_rW0p707_b3p7_60deg"]["fE_ub95_onesided"] = 0.50
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("24_high_beta_60deg_unconstrained", t24, "High-beta 60deg profile bound mismatch")
+
+    # 25. Packet integrated energy share conflated with mean of packet fractions
+    def t25():
+        c = copy.deepcopy(certs)
+        row = c["statistics"]["tong2019_packet_bounds"][-1]
+        row["F_E_integrated_at_duty"] = row["mean_of_packet_fractions_at_duty"]
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("25_packet_mean_vs_integrated", t25, "Packet integrated energy share mismatch")
+
+    # 26. C++17 unmagnetized-ion benchmark x_chen cold-ion shift tampered
+    def t26():
+        cpp_saved = json.loads((ROOT / "data" / "cpp_vm_results.json").read_text(encoding="utf-8"))
+        cpp_bad = copy.deepcopy(cpp_saved)
+        for r in cpp_bad["whistler_unmag_benchmark"]:
+            if r["K_perp"] >= 100.0 and 4.0 <= r["x_r"] <= 5.5:
+                r["ratio_to_half_chen_at_x_chen_exp_inv_bi"] = 1.5
+                break
+        V.verify_cpp_solver(cpp_bad, run_live=False)
+    expect_err("26_cpp_x_chen_shift", t26, "unmag damping shift at x_chen mismatch")
+
+    print("TAMPER_TESTS_REJECTED=26/26")
 
 
 if __name__ == "__main__":

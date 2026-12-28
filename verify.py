@@ -104,6 +104,16 @@ def verify_cpp_solver(cpp_saved: dict[str, Any], run_live: bool = True) -> dict[
         if r["K_perp"] >= 100.0 and 4.0 <= r["x_r"] <= 5.5:
             if abs(r["ratio_to_half_chen"] - 1.0) > 0.06:
                 raise RuntimeError(f"unmag damping factor mismatch: {r['ratio_to_half_chen']}")
+            if abs(r["x_chen"] - r["K_z"] / math.sqrt(r["beta_i"])) > 1e-10:
+                raise RuntimeError(f"unmag x_chen mismatch: {r['x_chen']}")
+            if abs(r["ratio_to_half_chen_at_x_chen_exp_inv_bi"] - 1.0) > 0.09:
+                raise RuntimeError(
+                    f"unmag damping shift at x_chen mismatch: {r['ratio_to_half_chen_at_x_chen_exp_inv_bi']}"
+                )
+            if abs(r["ratio_to_half_chen_at_x_chen"] - 1.0) < 0.25:
+                raise RuntimeError(
+                    f"unmag x_chen cold-ion shift unexpectedly absent: {r['ratio_to_half_chen_at_x_chen']}"
+                )
 
     wh = cpp_saved["whistler_vm_sweep"]
     if len(wh) != 27:
@@ -214,19 +224,68 @@ def verify_sympy_proofs(sp_certs: dict[str, str]) -> int:
     if sp.simplify(dlnR - (-(1 + rK) / ((1 - f_E) * (1 + rK * f_E)))) != 0:
         raise RuntimeError("Theorem 4(b) CRLB derivative failed")
 
-    # Unmagnetized-ion damping factor = -1 (NOT -2)
-    gi_s, bi_s = sp.symbols("gi_s bi_s", positive=True)
+    # Exact 3x3 determinant derivation of unmagnetized-ion + isothermal-electron oblique whistler
+    # damping directly at Chen+2013's x_Chen = K_z / sqrt(beta_i), plus cold-ion dispersion shift.
+    W_s, W2_s, Kp_s, Kz_s, eezz_s, eiL_s, eiT_s, bi_s, be_s, gi_s, d_s, rho_s = sp.symbols(
+        "W_s W2_s Kp_s Kz_s eezz_s eiL_s eiT_s bi_s be_s gi_s d_s rho_s", positive=True
+    )
+    K2_s = Kp_s**2 + Kz_s**2
+    D_unmag = sp.Matrix([
+        [Kz_s**2 - eiT_s * Kz_s**2 / K2_s - eiL_s * Kp_s**2 / K2_s, sp.I * W_s, -Kp_s * Kz_s + (eiT_s - eiL_s) * Kp_s * Kz_s / K2_s],
+        [-sp.I * W_s, K2_s - eiT_s, sp.I * (Kp_s / Kz_s) * W_s],
+        [-Kp_s * Kz_s + (eiT_s - eiL_s) * Kp_s * Kz_s / K2_s, -sp.I * (Kp_s / Kz_s) * W_s, Kp_s**2 - eiT_s * Kp_s**2 / K2_s - eiL_s * Kz_s**2 / K2_s - eezz_s],
+    ])
+    det_unmag = sp.simplify(D_unmag.det()).subs(W_s**2, W2_s)
+    c1_unmag = sp.factor(sp.simplify(sp.diff(det_unmag, eezz_s)))
+    c0_unmag = sp.factor(sp.simplify(det_unmag.subs(eezz_s, 0)))
+    if sp.simplify(c1_unmag.subs(eiT_s, 0) - (W2_s - K2_s * Kz_s**2 + Kp_s**2 * eiL_s)) != 0 or sp_certs["thm2_unmag_c1_eiT0_residual"] != "0":
+        raise RuntimeError("Theorem 2 exact unmag determinant c1 failed")
+    W2_cold = sp.simplify(sp.solve(c1_unmag.subs({eiL_s: -1, eiT_s: -1}), W2_s)[0])
+    if sp.simplify(W2_cold - (Kz_s**2 + 1) * (K2_s + 1)) != 0 or sp.simplify(sp.sympify(sp_certs["thm2_unmag_cold_ion_W2"], locals={"Kp_s": Kp_s, "Kz_s": Kz_s}) - W2_cold) != 0:
+        raise RuntimeError("Theorem 2 cold-ion W^2 shift mismatch")
+    f_unmag = sp.simplify(c1_unmag + c0_unmag * Kz_s**2 * be_s / (2 * W2_s))
+    df_dW2 = sp.simplify(sp.diff(f_unmag, W2_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    df_deiL = sp.simplify(sp.diff(f_unmag, eiL_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    df_deiT = sp.simplify(sp.diff(f_unmag, eiT_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    gam_full = sp.factor(-sp.Rational(1, 2) * (df_deiL * (2 * (Kz_s**2 / bi_s) * gi_s) + df_deiT * gi_s) / (df_dW2 * K2_s * Kz_s**2))
+    if sp.simplify(gam_full - (-gi_s * (Kp_s**2 + bi_s) / (bi_s * K2_s))) != 0 or sp.simplify(sp.diff(gam_full, be_s)) != 0:
+        raise RuntimeError("Theorem 2 exact determinant damping derivation failed")
+    if sp.simplify(sp.sympify(sp_certs["thm2_unmag_full_gamma_over_omega"], locals={"Kp_s": Kp_s, "Kz_s": Kz_s, "bi_s": bi_s, "gi_s": gi_s}) - gam_full) != 0:
+        raise RuntimeError("Theorem 2 exact determinant damping mismatch")
     if sp.simplify(sp.sympify(sp_certs["thm2_unmag_ion_gamma_over_omega"], locals={"gi_s": gi_s, "bi_s": bi_s}) - (-gi_s / bi_s)) != 0:
         raise RuntimeError("Theorem 2 unmagnetized-ion damping factor mismatch")
+
+    # Packet mean of fractions vs interval-integrated energy share
+    pkt_diff_ex = sp.factor(sp.simplify(d_s * rho_s / (1 + d_s * rho_s) - d_s * rho_s / (1 + rho_s)))
+    if sp.simplify(sp.sympify(sp_certs["packet_integrated_minus_mean_frac"], locals={"d_s": d_s, "rho_s": rho_s}) - pkt_diff_ex) != 0:
+        raise RuntimeError("Packet integrated minus mean fraction identity mismatch")
 
     # Verscharen+2019 parallel mode crossing check
     bp, kap = sp.symbols("bp kap", positive=True)
     if sp.simplify(sp.sympify(sp_certs["vkm19_disc_par"], locals={"bp": bp, "kap": kap}) - (1 - kap * bp / 2)**2) != 0:
         raise RuntimeError("Verscharen+2019 parallel crossing check failed")
-    return 12
+    return 16
 
 
-def verify_arb_certs(ac: dict[str, Any]) -> int:
+def check_arb_rounding(label: str, val: flint.arb, entry: dict[str, Any]) -> None:
+    from decimal import Decimal
+    if not isinstance(entry, dict) or "rounded" not in entry or "dp" not in entry or "interval" not in entry:
+        raise RuntimeError(f"arb rounding entry malformed for {label}")
+    r_str = str(entry["rounded"])
+    dp = int(entry["dp"])
+    r_dec = Decimal(r_str)
+    half = Decimal(10) ** (-dp) / Decimal(2)
+    lo_s = format(r_dec - half, "f")
+    hi_s = format(r_dec + half, "f")
+    if entry["interval"] != [lo_s, hi_s]:
+        raise RuntimeError(f"arb rounding interval mismatch for {label}: {entry['interval']} != {[lo_s, hi_s]}")
+    lo = flint.arb(lo_s)
+    hi = flint.arb(hi_s)
+    if not bool(val.lower() >= lo and val.upper() <= hi):
+        raise RuntimeError(f"arb rounding containment failed for {label}: {r_str} (dp={dp})")
+
+
+def verify_arb_certs(ac: dict[str, Any]) -> tuple[int, int]:
     flint.ctx.dps = 80
     arb = flint.arb
     if ac.get("dps") != 80:
@@ -234,29 +293,121 @@ def verify_arb_certs(ac: dict[str, Any]) -> int:
     pi = arb.pi()
     cb = ac["critical_balance_fig1"]
     tan_crit = (arb(2) * arb("1.96")).sqrt() / arb("7.1")
-    check_arb_ball("theta_max_deg", cb["theta_max_deg"], (arb(1) / tan_crit).atan() * arb(180) / pi)
-    check_arb_ball("theta_kaw_deg", cb["theta_kaw_deg"], (arb(1) / arb("0.026")).atan() * arb(180) / pi)
-    check_arb_ball("chi_W_at_theta_max", cb["chi_W_at_theta_max"], arb("0.026") / tan_crit)
+    theta_max = (arb(1) / tan_crit).atan() * arb(180) / pi
+    theta_kaw = (arb(1) / arb("0.026")).atan() * arb(180) / pi
+    kpar_kaw = arb("7.1") * arb("0.026")
+    chi_W = arb("0.026") / tan_crit
+    check_arb_ball("theta_max_deg", cb["theta_max_deg"], theta_max)
+    check_arb_ball("theta_kaw_deg", cb["theta_kaw_deg"], theta_kaw)
+    check_arb_ball("chi_W_at_theta_max", cb["chi_W_at_theta_max"], chi_W)
 
     df = ac["damping_factor_check_x2_bi1"]
     x2 = arb(2)
     g_ex = -pi.sqrt() * x2 * (-x2**2).exp()
+    exp_bi1 = (-arb(1)).exp()
+    exp_bi2 = (-arb(1) / arb(2)).exp()
     check_arb_ball("exact_unmag_coeff_minus1", df["exact_unmag_coeff_minus1"], g_ex)
     check_arb_ball("chen13_printed_coeff_minus2", df["chen13_printed_coeff_minus2"], arb(2) * g_ex)
+    check_arb_ball("exp_minus_inv_bi1", df["exp_minus_inv_bi1"], exp_bi1)
+    check_arb_ball("exp_minus_inv_bi2", df["exp_minus_inv_bi2"], exp_bi2)
     check_arb_ball("raw_dn2_B2_0p5_x_m4", df["raw_dn2_B2_0p5_x_m4"], arb(1) / arb(32))
     check_arb_ball("rW_naive_norm_bi1_cW1", df["rW_naive_norm_bi1_cW1"], arb(1) / arb(8))
 
     inv = ac["table1_energy_inversions_rW0"]
-    check_arb_ball("fE_rK1_R0p75", inv["fE_rK1_R0p75"], (arb(1) - arb("0.75")) / (arb(1) + arb("0.75")))
-    check_arb_ball("fE_rK0p786_R0p58", inv["fE_rK0p786_R0p58"], (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + arb("0.58"))))
-    check_arb_ball("fB_rK0p786_R0p58_mid", inv["fB_rK0p786_R0p58_mid"], (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + arb("0.5") * arb("0.58"))))
+    fE_1_75 = (arb(1) - arb("0.75")) / (arb(1) + arb("0.75"))
+    fE_1_58 = (arb(1) - arb("0.58")) / (arb(1) + arb("0.58"))
+    fE_s_75 = (arb("0.786") - arb("0.75")) / (arb("0.786") * (arb(1) + arb("0.75")))
+    fE_s_58 = (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + arb("0.58")))
+    fB_s_75_m = (arb("0.786") - arb("0.75")) / (arb("0.786") * (arb(1) + arb("0.5") * arb("0.75")))
+    fB_s_58_m = (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + arb("0.5") * arb("0.58")))
+    cK_f1 = arb("1.96") / (arb(1) + arb("1.96"))
+    cK_hi = arb("4.6") / (arb(1) + arb("4.6"))
+    fB_s_58_f1 = (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + cK_f1 * arb("0.58")))
+    fB_s_58_hi = (arb("0.786") - arb("0.58")) / (arb("0.786") * (arb(1) + cK_hi * arb("0.58")))
+    check_arb_ball("fE_rK1_R0p75", inv["fE_rK1_R0p75"], fE_1_75)
+    check_arb_ball("fE_rK0p786_R0p58", inv["fE_rK0p786_R0p58"], fE_s_58)
+    check_arb_ball("fB_rK0p786_R0p58_mid", inv["fB_rK0p786_R0p58_mid"], fB_s_58_m)
 
     t19 = ac["tong2019_checks"]
-    check_arb_ball("occ_13700_over_801527", t19["occ_13700_over_801527"], arb(13700) / arb(801527))
+    occ = arb(13700) / arb(801527)
+    check_arb_ball("occ_13700_over_801527", t19["occ_13700_over_801527"], occ)
     check_arb_ball("q0_caption_vs_text_factor", t19["q0_caption_vs_text_factor"], arb(2).sqrt())
     ff1 = arb("0.24")
     check_arb_ball("ER_over_Te_be1", t19["ER_over_Te_upper_curve"]["1.0"]["ER_over_Te"], (1 - ff1)**3 / ff1)
-    return 13
+
+    # Recompute 1 AU Doppler quantities and verify EVERY rounded decimal containment entry
+    mp_kg = arb("1.67262192369e-27")
+    me_kg = arb("9.1093837015e-31")
+    e_C = arb("1.602176634e-19")
+    c_ms = arb("2.99792458e8")
+    eps0 = arb("8.8541878128e-12")
+    mu0 = arb(4) * pi * arb("1e-7")
+    B0_T, n0_m3, vsw = arb("5e-9"), arb("5e6"), arb("4e5")
+    fce = e_C * B0_T / (2 * pi * me_kg)
+    wpe = (n0_m3 * e_C**2 / (eps0 * me_kg)).sqrt()
+    de_m = c_ms / wpe
+    mu_rat = mp_kg / me_kg
+    di_m = de_m * mu_rat.sqrt()
+    vA = B0_T / (mu0 * n0_m3 * mp_kg).sqrt()
+    rho_i_m = (arb("1.96") / 2).sqrt() * di_m
+    kde_5 = arb(5) / mu_rat.sqrt()
+    kde_14 = arb(14) / mu_rat.sqrt()
+    fpl_w_5 = fce * kde_5**2 / (1 + kde_5**2)
+    fpl_w_14 = fce * kde_14**2 / (1 + kde_14**2)
+    fd_5 = (arb(5) / di_m) * vsw / (2 * pi)
+    fd_14 = (arb(14) / di_m) * vsw / (2 * pi)
+    cos70 = (arb(70) * pi / arb(180)).cos()
+    sin70 = (arb(70) * pi / arb(180)).sin()
+    k71 = (arb("7.1") / rho_i_m) / sin70
+    kde_71 = k71 * de_m
+    alpha_hi = arb("4.6")
+    kz_hi = x2 * arb("3.7").sqrt()
+    rW_hi = arb(2) * alpha_hi * (1 + alpha_hi) * (arb(1) / arb(2) * kz_hi**(-4))
+
+    expected_rounded: dict[str, flint.arb] = {
+        "theta_max_deg": theta_max,
+        "theta_kaw_deg": theta_kaw,
+        "kpar_rhoi_kaw": kpar_kaw,
+        "tan_crit": tan_crit,
+        "chi_W_at_theta_max": chi_W,
+        "exact_unmag_coeff_minus1": g_ex,
+        "chen13_printed_coeff_minus2": arb(2) * g_ex,
+        "exp_minus_inv_bi1": exp_bi1,
+        "exp_minus_inv_bi2": exp_bi2,
+        "raw_dn2_B2_0p5_x_m4": arb(1) / arb(32),
+        "rW_naive_norm_bi1_cW1": arb(1) / arb(8),
+        "rW_naive_norm_hi_beta_cW1": rW_hi,
+        "kz_di_hi_beta_x2": kz_hi,
+        "fE_rK1_R0p75": fE_1_75,
+        "fE_rK1_R0p58": fE_1_58,
+        "fE_rK0p786_R0p75": fE_s_75,
+        "fE_rK0p786_R0p58": fE_s_58,
+        "fB_rK0p786_R0p75_mid": fB_s_75_m,
+        "fB_rK0p786_R0p58_mid": fB_s_58_m,
+        "fB_rK0p786_R0p58_fig1": fB_s_58_f1,
+        "fB_rK0p786_R0p58_hi": fB_s_58_hi,
+        "occ_13700_over_801527": occ,
+        "fce_Hz": fce,
+        "de_km": de_m / 1000,
+        "di_km": di_m / 1000,
+        "rho_i_km_chen_conv": rho_i_m / 1000,
+        "vA_kms": vA / 1000,
+        "fsc_kaw_kprhoi_5_Hz": (arb(5) / rho_i_m) * vsw / (2 * pi),
+        "fsc_kaw_kprhoi_14_Hz": (arb(14) / rho_i_m) * vsw / (2 * pi),
+        "fpl_qpar_whistler_kdi_5_Hz": fpl_w_5,
+        "fpl_qpar_whistler_kdi_14_Hz": fpl_w_14,
+        "fd_qpar_max_kdi_5_Hz": fd_5,
+        "fd_qpar_max_kdi_14_Hz": fd_14,
+        "fsc_sunward_qpar_min_kdi_14_Hz": fpl_w_14 - fd_14,
+        "fpl_oblique_70deg_kprhoi_7p1_Hz": fce * kde_71**2 * cos70 / (1 + kde_71**2),
+        "fd_oblique_max_70deg_kprhoi_7p1_Hz": k71 * sin70 * vsw / (2 * pi),
+    }
+    rrc = ac.get("rounded_report_checks", {})
+    if set(rrc.keys()) != set(expected_rounded.keys()):
+        raise RuntimeError(f"arb rounding key set mismatch: {sorted(rrc.keys())}")
+    for k, val in expected_rounded.items():
+        check_arb_rounding(k, val, rrc[k])
+    return 15, len(expected_rounded)
 
 
 def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str, Any]:
@@ -315,11 +466,62 @@ def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str,
     if abs(two_dnll - q95) > 0.03:
         raise RuntimeError(f"Profile 95% UB check failed: 2*dNLL={two_dnll:.5f} vs {q95:.5f}")
 
+    # Helper for general Eq. (3) ratio
+    def R_of_fE(fE: float, p: dict[str, Any]) -> float:
+        aK = 1.0 + p["rK"]
+        aW = (1.0 + p["cW"]) * (1.0 + p["kde2"]) + p["rW"] / (1.0 + p["alpha"])
+        fp = (fE * aK) / (fE * aK + (1.0 - fE) * aW) if fE < 1.0 else 1.0
+        return (p["rK"] * (1.0 - fp) + p["rW"] * fp) / ((1.0 - fp) + (1.0 + p["cW"] - p["cK"] * p["rW"]) * fp)
+
+    # Check beta=1.96 60 deg & 70 deg full magnetized VM bounds
+    for vm_key in ("sim_rK0p786_rW0p0445_b1p96_60deg", "sim_rK0p786_rW0p570_b1p96_70deg"):
+        pv = st["profile_likelihood_bounds"][vm_key]
+        f_v = pv["fE_ub95_onesided"]
+        R_v = R_of_fE(f_v, pv["params"])
+        rv = optimize.minimize_scalar(lambda s: nll(math.log10(R_v), s), bounds=(0.05, 1.5), method="bounded")
+        if abs(2.0 * (float(rv.fun) - pv["nll_min"]) - q95) > 0.03:
+            raise RuntimeError(f"Profile 95% UB check failed for {vm_key}")
+
+    # Check high-beta 60 deg full magnetized VM case: unconstrained on [0, 1]!
+    p_hi60 = st["profile_likelihood_bounds"]["sim_rK0p786_rW0p707_b3p7_60deg"]
+    if (p_hi60["fE_ub95_onesided"] is not None or p_hi60["fE_ub90_onesided"] is not None
+            or not p_hi60["unconstrained_on_unit_interval"]):
+        raise RuntimeError(f"High-beta 60deg profile bound mismatch: expected unconstrained None, got {p_hi60['fE_ub95_onesided']}")
+    R_hi60_1 = R_of_fE(1.0, p_hi60["params"])
+    r_hi60_1 = optimize.minimize_scalar(lambda s: nll(math.log10(R_hi60_1), s), bounds=(0.05, 1.5), method="bounded")
+    if 2.0 * (float(r_hi60_1.fun) - p_hi60["nll_min"]) >= q95:
+        raise RuntimeError("High-beta 60deg profile bound mismatch: 2*dNLL(1) unexpectedly >= q95")
+
     # Monotonicity check: finite r_W > 0 must yield strictly higher fE_ub95 than r_W = 0
     ub_r0 = st["profile_likelihood_bounds"]["sim_rK0p786_rW0_mid"]["fE_ub95_onesided"]
     ub_rw = st["profile_likelihood_bounds"]["sim_rK0p786_rW0p25_hibeta"]["fE_ub95_onesided"]
     if not (ub_rw > ub_r0):
         raise RuntimeError(f"Monotonicity violated: ub_rw={ub_rw} <= ub_r0={ub_r0}")
+
+    # Conditional packet scenario check: mean of packet fractions vs integrated energy share
+    pkts = st["tong2019_packet_bounds"]
+    p_occ_ref = 13700.0 / 801527.0
+    cK_f1 = 1.96 / 2.96
+    for row in pkts:
+        if row.get("conditional_scenario") is not True:
+            raise RuntimeError("Packet scenario must be marked conditional_scenario=True")
+        rho_chk = ((1.0 + cK_f1 * 0.786) / (1.0 + 0.786)) * (row["Bw_over_B0"] / 0.026)**2
+        f_cond_chk = rho_chk / (1.0 + rho_chk)
+        mean_chk = p_occ_ref * f_cond_chk
+        int_chk = (p_occ_ref * rho_chk) / (1.0 + p_occ_ref * rho_chk)
+        if abs(row["mean_of_packet_fractions_at_duty"] - mean_chk) > 1e-5:
+            raise RuntimeError(f"Packet mean of fractions mismatch for Bw/B0={row['Bw_over_B0']}")
+        if abs(row["F_E_integrated_at_duty"] - int_chk) > 1e-5:
+            raise RuntimeError(f"Packet integrated energy share mismatch for Bw/B0={row['Bw_over_B0']}")
+        if not (row["F_E_integrated_at_duty"] > row["mean_of_packet_fractions_at_duty"]):
+            raise RuntimeError("Packet mean vs integrated energy share mismatch: expected integrated > mean")
+
+    # Model assumptions disclosure check
+    ma = st.get("model_assumptions", {})
+    for req_k in ("common_fE_W_across_intervals", "fixed_mode_polarizations_and_energy_weights",
+                  "centered_log10_normal_scatter_zero_bias", "tong2019_packet_scenario_conditional_only"):
+        if ma.get(req_k) is not True:
+            raise RuntimeError(f"model_assumptions missing required disclosure: {req_k}")
 
     # CRLB formula check (general r_K = 0.786)
     sig_ln = math.log(10.0) * st["censored_mle_null"]["sw_null_sim_sd_log10"]
@@ -332,6 +534,10 @@ def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str,
         "sd_log10_ratio": rec["sd_log10_ratio_sw_over_sim"],
         "fE_ub95_rW0": ub_r0,
         "fE_ub95_rW0p25": ub_rw,
+        "fE_ub95_b1p96_70deg": st["profile_likelihood_bounds"]["sim_rK0p786_rW0p570_b1p96_70deg"]["fE_ub95_onesided"],
+        "fE_ub95_b3p7_60deg": p_hi60["fE_ub95_onesided"],
+        "packet_mean_fE_Bw0p02_d1p71pct": pkts[-1]["mean_of_packet_fractions_at_duty"],
+        "packet_F_E_int_Bw0p02_d1p71pct": pkts[-1]["F_E_integrated_at_duty"],
         "p_boot_2k_cens": st["bootstrap_lrt"]["p_boot_2k_cens_sim"],
         "crlb_mde95_N17": st["crlb_and_sample_sizes"]["mde95_onesided_N17_f0"],
     }
@@ -379,13 +585,14 @@ def run_verification(
 
     cpp_info = verify_cpp_solver(cpp_saved, run_live=run_cpp_live)
     n_sym = verify_sympy_proofs(certs["sympy_proofs"])
-    n_arb = verify_arb_certs(certs["arb_80dps"])
+    n_arb, n_rnd = verify_arb_certs(certs["arb_80dps"])
     stat_info = verify_statistics(certs["statistics"], eps_data)
     verify_mpmath_crosscheck(certs["mpmath_crosscheck"])
     n_calc, n_man = verify_audit(certs["primary_source_audit"])
 
     return {
         "arb_80dps_certs_ok": n_arb,
+        "arb_rounded_containment_ok": n_rnd,
         "audit_checked_by_calculation": n_calc,
         "audit_manual_reading_only": n_man,
         "cpp_hall_comp_max_err": cpp_info["hall_comp_max_err"],
@@ -394,12 +601,16 @@ def run_verification(
         "cpp_whistler_vm_ok": cpp_info["whistler_vm_ok"],
         "cpp_whistler_vm_total": cpp_info["whistler_vm_total"],
         "crlb_mde95_N17": stat_info["crlb_mde95_N17"],
+        "fE_ub95_b1p96_70deg": stat_info["fE_ub95_b1p96_70deg"],
+        "fE_ub95_b3p7_60deg": stat_info["fE_ub95_b3p7_60deg"],
         "fE_ub95_rW0": stat_info["fE_ub95_rW0"],
         "fE_ub95_rW0p25": stat_info["fE_ub95_rW0p25"],
         "manifest_files_ok": manifest_ok,
         "mpmath_kaw_rel_err": certs["mpmath_crosscheck"]["kaw_sentinel_rel_err"],
         "mpmath_whistler_rel_err": certs["mpmath_crosscheck"]["whistler_sentinel_rel_err"],
         "p_boot_2k_cens": stat_info["p_boot_2k_cens"],
+        "packet_F_E_int_Bw0p02_d1p71pct": stat_info["packet_F_E_int_Bw0p02_d1p71pct"],
+        "packet_mean_fE_Bw0p02_d1p71pct": stat_info["packet_mean_fE_Bw0p02_d1p71pct"],
         "problem": "PC-001303",
         "scope": "partial result",
         "sd_log10_ratio": stat_info["sd_log10_ratio"],

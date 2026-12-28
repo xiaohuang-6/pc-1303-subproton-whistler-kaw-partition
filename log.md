@@ -32,3 +32,18 @@
   - Fresh remote `clean-clone` replay byte-identical.
   - `20/20` adversarial tamper tests rejected with exact expected error substrings (including `python3 -O` refusal).
   - `PYC_COUNT=0`, `LEAK_HITS=0`, redacted `trace/events.jsonl` included.
+
+## Revision 1 (Addressing Reviewer Feedback on Issue #10999)
+1. **Model scoping & high-$\beta$ `60°` VM response (Reviewer Point 1):**
+   - Explicitly scoped all profile-likelihood upper bounds, LRTs, and low-ratio tail counts (`proof.md` §§7.2–7.3, `README.md`, `data/certificates.json` `model_assumptions`) to: common $f_{E,W}$, fixed $(r_K, r_W, c_K, c_W, \alpha, k^2 d_e^2)$, centered zero-bias log-normal scatter, and 11-bin censored multinomial likelihood.
+   - Added full magnetized VM scenarios ($K = 7.1$, `kde2 = 0.02745`) directly into `profile_likelihood_bounds` scanned over $f_{E,W} \in [0, 1]$ (`1,001` points): `beta=1.96, 60°` (`ub95 = 0.2959`), `beta=1.96, 70°` (`ub95 = 0.6745`), and high-$\beta$ `beta_i=3.7, beta_e=5.5, 60°` (`r_W = 0.7069`, `c_W = 0.6512`, `c_K = 0.8214`, `R_obs(1) = 0.6603`, `2*dNLL(1) = 0.1916 << 2.7055` -> **unconstrained on `[0, 1]`** at 90% and 95% confidence, noting its strong linear damping `gamma/omega_r = -0.2076`).
+2. **Conditional packet scenario, `>16 Hz` selection bias, and mean fraction vs. integrated energy share (Reviewer Point 2):**
+   - Reframed `proof.md` §7.5 explicitly as a **conditional sensitivity scenario** (removing the unconditional `< 0.6%` wording), explaining both underestimation bias (zero `2.5–16 Hz`, weak `P_B <= 3 P_g`, or electrostatic oblique packets counted; `8 Hz` channel excluded) and overestimation bias (`B_w` integrated across `16–300 Hz`, 8-s average; 20% rejected events cluster at `16, 24, 32 Hz`).
+   - Replaced rounded `c_K = 0.662` with exact `1.96/2.96`, proved symbolically `F_E_int - mean_frac = d(1-d) rho^2 / ((1+rho)(1+d rho)) > 0`, and tabulated both metrics across assumed duty cycles `d in {0.5%, 1.709%, 5%, 10%, 25%}` (e.g., at `B_w/B_0 = 0.02, d = 1.709%`: `0.573%` mean of packet fractions vs. `0.854%` interval-integrated energy share).
+3. **Exact `3x3` determinant derivation at Chen's `x_Chen`, cold-ion `e^{-1/beta_i}` shift, and Arb rounding containment (Reviewer Point 3):**
+   - Fixed `proof.md` §1 definition (`x_Chen = K_z/sqrt(beta_i) = W_0/(K sqrt(beta_i))` for all angles, distinct from solved `x_r = W_r/(K sqrt(beta_i))`).
+   - Derived `det D = eezz*c1 + c0` directly from the full `3x3` `build_unmag` matrix in SymPy: exact linearized damping `gamma/omega_0 = -(sin^2(theta) + beta_i/K^2) * sqrt(pi) * beta_i^{-1} * x_Chen * exp(-x_Chen^2)` (independent of `beta_e` to leading order, reducing to factor `-1` vs printed `-2`), and exact cold-ion real root `W_r^2 = (K_z^2 + 1)(K^2 + 1)` giving `x_r^2 - x_Chen^2 -> 1/beta_i` (suppressing solved damping at `x_Chen` by `~exp(-1/beta_i)`).
+   - Fixed stale/truncated decimals caught by new rigorous `flint.arb` half-ULP rounding verification (`36/36` entries): `chen13_printed_coeff_minus2` `-0.129854498` -> `-0.129854499`, `cpp/vm_dispersion.cpp` & audit `74.416` -> `74.418`, audit EPS text `0.741 / 26.59 / 42.37` -> `0.7419 / 26.57 / 42.39`, and audit `r_W` range to exact VM/unmag values `0.0811–0.7069`.
+   - Caught and fixed `math.log10(0.0)` at `f_E = 1.0` when `r_W = 0.0` in `generate_certificates.py` profile-likelihood scan (`nll = +inf`, `lrt_at_f1_2dnll = None`).
+   - Expanded `tamper_test.py` from `20/20` to `26/26` (adding `PYTHONOPTIMIZE=1`, Arb rounding containment, exact `3x3` det damping, high-$\beta$ `60°` unconstrained bound, packet mean vs integrated share, and C++ `x_chen` shift).
+   - Re-ran compute on dedicated Slurm CPU node (zero stderr) and full gate + fresh remote `clean-clone` replay.

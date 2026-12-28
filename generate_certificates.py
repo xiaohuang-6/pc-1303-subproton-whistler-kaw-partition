@@ -191,29 +191,55 @@ def symbolic_proofs() -> dict[str, str]:
     disc_par = sp.simplify((1 + kap * bp / 2)**2 - 2 * kap * bp)
     assert sp.simplify(disc_par - (1 - kap * bp / 2)**2) == 0
 
-    # Unmagnetized-ion damping coefficient check (algebraic ratio):
-    # From D_cold ~ (K^2 K_z^2 - W^2) + K^2 * [2 W^2 / (K^2 bi) * i sqrt(pi) x exp(-x^2)] = 0
-    # Wait: verify exact Im(det(D))/det_dW at K_perp >> K_z, x >> 1!
-    W_s, K_s, Kz_s, bi_s, x_s, gi_s = sp.symbols("W_s K_s Kz_s bi_s x_s gi_s", positive=True)
-    # Leading real part of det(D) with cold ion + cold/isothermal Hall electron:
-    # det(D) = (2 W^2 / (Kz^2 be)) * (K^2 Kz^2 - W^2)  [at K_p >> K_z, K >> 1]
-    # Add ion Landau imaginary part in eps_iL = i * (2 W^2 / (K^2 bi)) * gi_s (where gi_s = sqrt(pi) x exp(-x^2)).
-    # In the K^2 I - kk - eps_e - eps_i matrix, the longitudinal component of E along k is
-    # E_k = (k . E)/K. From D_zz E_z + ... ~ 0 with eps_e_zz = 2 W^2/(Kz^2 be) >> K^2:
-    # E_z ~ 0, so E_k ~ E_x (since k ~ K x_hat!).
-    # Thus det(D) picks up -eps_iL * D_yy * D_zz = -i*(2 W^2/(K^2 bi))*gi_s * K^2 * (2 W^2/(Kz^2 be))!
-    # Wait: CHECK D_xx = Kz^2 - 1 - eps_iL -> -i * (2 W^2 / (K^2 bi)) * gi_s.
-    # Multiply by D_yy * (-eps_e_zz) = K^2 * (-2 W^2 / (Kz^2 be)):
-    # Total det(D) ~ (-2 W^2/(Kz^2 be)) * [ K^2 Kz^2 - W^2 - i * K^2 * (2 W^2 / (K^2 bi)) * gi_s ]
-    #              = (-2 W^2/(Kz^2 be)) * [ K^2 Kz^2 - W^2 - i * (2 W^2 / bi) * gi_s ]!
-    # Set W = W0 + i*gam with W0 = K*Kz:
-    #   K^2 Kz^2 - (W0^2 + 2 i W0 gam) - i * (2 W0^2 / bi) * gi_s = 0
-    #   => -2 W0 gam - (2 W0^2 / bi) * gi_s = 0
-    #   => **gam / W0 = - gi_s / bi = -sqrt(pi) * bi^(-1) * x * exp(-x^2)**  (Factor is -1, NOT -2!)
-    gam_s = sp.symbols("gam_s", real=True)
-    eq_im = -2 * W_s * gam_s - (2 * W_s**2 / bi_s) * gi_s
-    sol_gam_over_W = sp.simplify(sp.solve(eq_im, gam_s)[0] / W_s)
-    assert sp.simplify(sol_gam_over_W - (-gi_s / bi_s)) == 0
+    # Exact 3x3 determinant derivation of unmagnetized-ion + isothermal-electron oblique whistler
+    # damping directly from build_unmag(W, Kp, Kz, bi, be) at Chen+2013's x_Chen = K_z / sqrt(beta_i).
+    W_s, W2_s, Kp_s, Kz_s, eezz_s, eiL_s, eiT_s, bi_s, be_s, gi_s, d_s, rho_s = sp.symbols(
+        "W_s W2_s Kp_s Kz_s eezz_s eiL_s eiT_s bi_s be_s gi_s d_s rho_s", positive=True
+    )
+    K2_s = Kp_s**2 + Kz_s**2
+    D_unmag = sp.Matrix([
+        [Kz_s**2 - eiT_s * Kz_s**2 / K2_s - eiL_s * Kp_s**2 / K2_s, sp.I * W_s, -Kp_s * Kz_s + (eiT_s - eiL_s) * Kp_s * Kz_s / K2_s],
+        [-sp.I * W_s, K2_s - eiT_s, sp.I * (Kp_s / Kz_s) * W_s],
+        [-Kp_s * Kz_s + (eiT_s - eiL_s) * Kp_s * Kz_s / K2_s, -sp.I * (Kp_s / Kz_s) * W_s, Kp_s**2 - eiT_s * Kp_s**2 / K2_s - eiL_s * Kz_s**2 / K2_s - eezz_s],
+    ])
+    det_unmag = sp.simplify(D_unmag.det()).subs(W_s**2, W2_s)
+    c1_unmag = sp.factor(sp.simplify(sp.diff(det_unmag, eezz_s)))
+    c0_unmag = sp.factor(sp.simplify(det_unmag.subs(eezz_s, 0)))
+    # Check c1 at eiT = 0: W^2 - K^2 K_z^2 + K_perp^2 * eiL
+    res_unmag_c1 = sp.simplify(c1_unmag.subs(eiT_s, 0) - (W2_s - K2_s * Kz_s**2 + Kp_s**2 * eiL_s))
+    assert res_unmag_c1 == 0
+    # Cold-ion shift (Re eiL = Re eiT = -1, beta_e -> 0): exact root W^2 = (K_z^2 + 1)*(K^2 + 1),
+    # yielding x_r^2 - x_Chen^2 = (1/bi)*(1 + (K_z^2 + 1)/K^2) -> 1/bi even as K_z -> inf!
+    W2_cold_ion = sp.simplify(sp.solve(c1_unmag.subs({eiL_s: -1, eiT_s: -1}), W2_s)[0])
+    assert sp.simplify(W2_cold_ion - (Kz_s**2 + 1) * (K2_s + 1)) == 0
+    # Linearize full finite-beta_e determinant f = c1 + c0 * K_z^2 * be / (2 * W^2) = 0 around
+    # cold EMHD root W_0 = K * K_z, where x_Chen = K_z / sqrt(bi) = W_0 / (K * sqrt(bi)) identically!
+    f_unmag = sp.simplify(c1_unmag + c0_unmag * Kz_s**2 * be_s / (2 * W2_s))
+    df_dW2 = sp.simplify(sp.diff(f_unmag, W2_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    df_deiL = sp.simplify(sp.diff(f_unmag, eiL_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    df_deiT = sp.simplify(sp.diff(f_unmag, eiT_s).subs({eiL_s: 0, eiT_s: 0, W2_s: K2_s * Kz_s**2}))
+    # At W_0 = K * K_z and gi = sqrt(pi) * x_Chen * exp(-x_Chen^2):
+    #   Im(eiL) = 2 * W_0^2 / (K^2 * bi) * gi = 2 * (Kz^2 / bi) * gi
+    #   Im(eiT) = (W_0 / (K * sqrt(bi))) * Im(Z(x_Chen)) = x_Chen * (gi / x_Chen) = gi
+    eiLi_expr = 2 * (Kz_s**2 / bi_s) * gi_s
+    eiTi_expr = gi_s
+    gam_full_x_chen = sp.factor(-sp.Rational(1, 2) * (df_deiL * eiLi_expr + df_deiT * eiTi_expr) / (df_dW2 * K2_s * Kz_s**2))
+    assert sp.simplify(gam_full_x_chen - (-gi_s * (Kp_s**2 + bi_s) / (bi_s * K2_s))) == 0
+    # Check finite-beta_e independence to leading order and K_perp >> K_z limit:
+    assert sp.simplify(sp.diff(gam_full_x_chen, be_s)) == 0
+    sol_gam_over_W = sp.simplify(gam_full_x_chen.subs(Kz_s, 0).subs(Kp_s, 10**6))
+    # Exact limit as Kp -> inf at fixed bi:
+    gam_kp_inf = sp.simplify(sp.limit(gam_full_x_chen, Kp_s, sp.oo))
+    assert sp.simplify(gam_kp_inf - (-gi_s / bi_s)) == 0
+
+    # Mean of per-interval packet fractions vs interval-integrated energy share (additive packet on constant E_K):
+    #   mean_frac = d * rho / (1 + rho)
+    #   integrated_share = d * rho / (1 + d * rho)
+    # Strictly: integrated_share - mean_frac = d*(1-d)*rho^2 / ((1+rho)*(1+d*rho)) > 0 for 0 < d < 1, rho > 0.
+    mean_pkt_frac = d_s * rho_s / (1 + rho_s)
+    int_energy_share = d_s * rho_s / (1 + d_s * rho_s)
+    pkt_diff = sp.factor(sp.simplify(int_energy_share - mean_pkt_frac))
+    assert sp.simplify(pkt_diff - d_s * (1 - d_s) * rho_s**2 / ((1 + rho_s) * (1 + d_s * rho_s))) == 0
 
     return {
         "thm1_energy_residual": str(res_t1_energy),
@@ -222,7 +248,11 @@ def symbolic_proofs() -> dict[str, str]:
         "thm2_divB_residual": str(res_t2_divB),
         "thm2_cW_exact": str(cW_exact),
         "thm2_bz2_over_b2": str(bz2_b2_exact),
-        "thm2_unmag_ion_gamma_over_omega": str(sol_gam_over_W),
+        "thm2_unmag_ion_gamma_over_omega": str(gam_kp_inf),
+        "thm2_unmag_c1_eiT0_residual": str(res_unmag_c1),
+        "thm2_unmag_cold_ion_W2": str(W2_cold_ion),
+        "thm2_unmag_full_gamma_over_omega": str(gam_full_x_chen),
+        "packet_integrated_minus_mean_frac": str(pkt_diff),
         "thm3_R_fB_r0": str(R_fB_r0),
         "thm3_fB_inv_r0": str(fB_inv_r0),
         "thm3_R_fE_r0_k0": str(R_fE_r0_k0),
@@ -262,6 +292,8 @@ def arb_certificates() -> dict[str, Any]:
     x2 = arb(2)
     damp_printed_x2 = -arb(2) * sqrt_pi * x2 * (-x2**2).exp()
     damp_exact_x2 = -sqrt_pi * x2 * (-x2**2).exp()
+    exp_minus_inv_bi1 = (-arb(1)).exp()
+    exp_minus_inv_bi2 = (-arb(1) / arb(2)).exp()
     raw_dn2_B2_x2 = arb(1) / arb(2) * x2**(-4)
     # Normalized r_W at bi=be=1 (alpha=1, cW=1) using raw 0.5*(kz di)^-4:
     alpha_1 = arb(1)
@@ -361,6 +393,60 @@ def arb_certificates() -> dict[str, Any]:
     fpl_obl_71 = fce * kde_71**2 * cos70 / (1 + kde_71**2)
     fd_obl_71 = k71 * (arb(70) * pi / arb(180)).sin() * vsw / (2 * pi)
 
+    # Rigorous rounded-decimal containment certificates: verify every rounded string
+    # printed in proof.md / README.md satisfies [mid - rad, mid + rad] subset [r - 0.5*10^-dp, r + 0.5*10^-dp].
+    from decimal import Decimal
+    def rcheck(val: flint.arb, rounded_str: str, dp: int) -> dict[str, Any]:
+        r_dec = Decimal(rounded_str)
+        half = Decimal(10) ** (-dp) / Decimal(2)
+        lo_s = format(r_dec - half, "f")
+        hi_s = format(r_dec + half, "f")
+        lo = arb(lo_s)
+        hi = arb(hi_s)
+        v_lo = arb(val.lower())
+        v_hi = arb(val.upper())
+        assert bool(v_lo >= lo and v_hi <= hi), f"Rounding containment failed for {rounded_str} (dp={dp})"
+        return {"rounded": rounded_str, "dp": dp, "interval": [lo_s, hi_s]}
+
+    rounded_report_checks = {
+        "theta_max_deg": rcheck(theta_max_deg, "74.418", 3),
+        "theta_kaw_deg": rcheck(theta_kaw_deg, "88.511", 3),
+        "kpar_rhoi_kaw": rcheck(kpar_rhoi_kaw, "0.1846", 4),
+        "tan_crit": rcheck(tan_crit, "0.2789", 4),
+        "chi_W_at_theta_max": rcheck(chi_W_at_thetamax, "0.0932", 4),
+        "exact_unmag_coeff_minus1": rcheck(damp_exact_x2, "-0.064927249", 9),
+        "chen13_printed_coeff_minus2": rcheck(damp_printed_x2, "-0.129854499", 9),
+        "exp_minus_inv_bi1": rcheck(exp_minus_inv_bi1, "0.3679", 4),
+        "exp_minus_inv_bi2": rcheck(exp_minus_inv_bi2, "0.6065", 4),
+        "raw_dn2_B2_0p5_x_m4": rcheck(raw_dn2_B2_x2, "0.03125", 5),
+        "rW_naive_norm_bi1_cW1": rcheck(rW_naive_norm_bi1, "0.125", 3),
+        "rW_naive_norm_hi_beta_cW1": rcheck(rW_naive_norm_hi, "0.1176", 4),
+        "kz_di_hi_beta_x2": rcheck(kz_hi, "3.847", 3),
+        "fE_rK1_R0p75": rcheck(fE_inv("1", "0.75"), "0.1429", 4),
+        "fE_rK1_R0p58": rcheck(fE_inv("1", "0.58"), "0.2658", 4),
+        "fE_rK0p786_R0p75": rcheck(fE_inv("0.786", "0.75"), "0.0262", 4),
+        "fE_rK0p786_R0p58": rcheck(fE_inv("0.786", "0.58"), "0.1659", 4),
+        "fB_rK0p786_R0p75_mid": rcheck(fB_inv("0.786", "0.75", cK_mid), "0.0333", 4),
+        "fB_rK0p786_R0p58_mid": rcheck(fB_inv("0.786", "0.58", cK_mid), "0.2032", 4),
+        "fB_rK0p786_R0p58_fig1": rcheck(fB_inv("0.786", "0.58", cK_fig1), "0.1894", 4),
+        "fB_rK0p786_R0p58_hi": rcheck(fB_inv("0.786", "0.58", cK_hi), "0.1775", 4),
+        "occ_13700_over_801527": rcheck(tong_occ_all, "0.01709", 5),
+        "fce_Hz": rcheck(fce, "139.96", 2),
+        "de_km": rcheck(de_m / 1000, "2.377", 3),
+        "di_km": rcheck(di_m / 1000, "101.84", 2),
+        "rho_i_km_chen_conv": rcheck(rho_i_m / 1000, "100.81", 2),
+        "vA_kms": rcheck(vA / 1000, "48.77", 2),
+        "fsc_kaw_kprhoi_5_Hz": rcheck(fsc_kaw_5, "3.16", 2),
+        "fsc_kaw_kprhoi_14_Hz": rcheck(fsc_kaw_14, "8.84", 2),
+        "fpl_qpar_whistler_kdi_5_Hz": rcheck(fpl_w_5, "1.88", 2),
+        "fpl_qpar_whistler_kdi_14_Hz": rcheck(fpl_w_14, "13.50", 2),
+        "fd_qpar_max_kdi_5_Hz": rcheck(fd_5, "3.13", 2),
+        "fd_qpar_max_kdi_14_Hz": rcheck(fd_14, "8.75", 2),
+        "fsc_sunward_qpar_min_kdi_14_Hz": rcheck(fpl_w_14 - fd_14, "4.75", 2),
+        "fpl_oblique_70deg_kprhoi_7p1_Hz": rcheck(fpl_obl_71, "1.47", 2),
+        "fd_oblique_max_70deg_kprhoi_7p1_Hz": rcheck(fd_obl_71, "4.48", 2),
+    }
+
     return {
         "dps": 80,
         "critical_balance_fig1": {
@@ -373,11 +459,14 @@ def arb_certificates() -> dict[str, Any]:
         "damping_factor_check_x2_bi1": {
             "chen13_printed_coeff_minus2": arb_cert(damp_printed_x2),
             "exact_unmag_coeff_minus1": arb_cert(damp_exact_x2),
+            "exp_minus_inv_bi1": arb_cert(exp_minus_inv_bi1),
+            "exp_minus_inv_bi2": arb_cert(exp_minus_inv_bi2),
             "raw_dn2_B2_0p5_x_m4": arb_cert(raw_dn2_B2_x2),
             "rW_naive_norm_bi1_cW1": arb_cert(rW_naive_norm_bi1),
             "rW_naive_norm_hi_beta_cW1": arb_cert(rW_naive_norm_hi),
             "kz_di_hi_beta_x2": arb_cert(kz_hi),
         },
+        "rounded_report_checks": rounded_report_checks,
         "beta_regime_elasticities": {
             "low_corner_0p29_0p40": elast(alpha_lo),
             "mid_1p0_1p0": elast(alpha_1),
@@ -562,21 +651,32 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
     q90 = stats.norm.ppf(0.90)**2
     q95 = stats.norm.ppf(0.95)**2
 
+    # Constant-f_E profile likelihood across physics scenarios (including high-beta full magnetized VM roots!).
+    # All bounds hold CONDITIONALLY on a single common f_{E,W}, fixed polarization/energy weights
+    # (r_K, r_W, c_K, c_W, alpha, k^2 d_e^2), and centered log-normal scatter across the 17 binned intervals.
+    kde2_K7p1 = (7.1**2) / 1836.15267343
     scenarios = [
         {"name": "sim_rK0p786_rW0_mid", "rK": 0.786, "rW": 0.0, "cK": 0.5, "cW": 1.0, "alpha": 1.0, "kde2": 0.0},
         {"name": "lin_rK1p0_rW0_mid", "rK": 1.0, "rW": 0.0, "cK": 0.5, "cW": 1.0, "alpha": 1.0, "kde2": 0.0},
         {"name": "sim_rK0p786_rW0p086_bi1", "rK": 0.786, "rW": 0.086, "cK": 0.5, "cW": 0.61, "alpha": 1.0, "kde2": 0.054},
+        {"name": "sim_rK0p786_rW0p0445_b1p96_60deg", "rK": 0.786, "rW": 0.0445001705019, "cK": 1.96 / 2.96, "cW": 0.6223185960149, "alpha": 1.96, "kde2": kde2_K7p1},
         {"name": "sim_rK0p786_rW0p25_hibeta", "rK": 0.786, "rW": 0.25, "cK": 4.6 / 5.6, "cW": 1.0, "alpha": 4.6, "kde2": 0.054},
         {"name": "sim_rK0p786_rW0p40_hibeta_unmag", "rK": 0.786, "rW": 0.40, "cK": 4.6 / 5.6, "cW": 0.86, "alpha": 4.6, "kde2": 0.0},
+        {"name": "sim_rK0p786_rW0p570_b1p96_70deg", "rK": 0.786, "rW": 0.5699405593394, "cK": 1.96 / 2.96, "cW": 0.9917522181420, "alpha": 1.96, "kde2": kde2_K7p1},
+        {"name": "sim_rK0p786_rW0p707_b3p7_60deg", "rK": 0.786, "rW": 0.7069145357382, "cK": 4.6 / 5.6, "cW": 0.6512232159524, "alpha": 4.6, "kde2": kde2_K7p1},
     ]
 
     profile_results = {}
-    f_grid = np.linspace(0.0, 0.85, 851)
+    f_grid = np.linspace(0.0, 1.0, 1001)
     for sc in scenarios:
         nlls = np.empty_like(f_grid)
         sigs = np.empty_like(f_grid)
         for idx, fE in enumerate(f_grid):
             R_m = R_obs_from_fE(float(fE), sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"])
+            if R_m <= 0.0:
+                nlls[idx] = math.inf
+                sigs[idx] = math.nan
+                continue
             mu_m = math.log10(R_m)
             s_opt, nll_opt = fit_sigma_given_mu(mu_m)
             nlls[idx] = nll_opt
@@ -585,29 +685,36 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
         nll_min = float(nlls[best_i])
         f_mle = float(f_grid[best_i])
         nll_0 = float(nlls[0])
+        nll_1 = float(nlls[-1])
         lrt_stat = float(2.0 * max(0.0, nll_0 - nll_min))
-        # Find one-sided 90% and 95% upper bounds (above f_mle)
-        def upper_bound(q_crit: float) -> float:
+        lrt_at_f1 = float(2.0 * max(0.0, nll_1 - nll_min)) if math.isfinite(nll_1) else None
+        R_at_f1 = R_obs_from_fE(1.0, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"])
+        # Find one-sided 90% and 95% upper bounds (above f_mle); None if unconstrained on [0, 1]
+        def upper_bound(q_crit: float) -> float | None:
             target = nll_min + 0.5 * q_crit
             for j in range(best_i, len(f_grid) - 1):
-                if nlls[j] <= target <= nlls[j + 1]:
+                if math.isfinite(nlls[j + 1]) and nlls[j] <= target <= nlls[j + 1]:
                     t = (target - nlls[j]) / (nlls[j + 1] - nlls[j])
                     return float(f_grid[j] + t * (f_grid[j + 1] - f_grid[j]))
-            return float(f_grid[-1])
+            return None
         ub90 = upper_bound(q90)
         ub95 = upper_bound(q95)
         profile_results[sc["name"]] = {
             "params": sc,
+            "R_obs_at_f1": round(R_at_f1, 6),
             "fE_mle": round(f_mle, 6),
             "sigma_at_mle": round(float(sigs[best_i]), 6),
             "nll_at_f0": round(nll_0, 6),
+            "nll_at_f1": round(nll_1, 6) if math.isfinite(nll_1) else None,
             "nll_min": round(nll_min, 6),
             "lrt_2dnll": round(lrt_stat, 6),
-            "fE_ub90_onesided": round(ub90, 6),
-            "fE_ub95_onesided": round(ub95, 6),
+            "lrt_at_f1_2dnll": round(lrt_at_f1, 6) if lrt_at_f1 is not None else None,
+            "unconstrained_on_unit_interval": ub95 is None,
+            "fE_ub90_onesided": round(ub90, 6) if ub90 is not None else None,
+            "fE_ub95_onesided": round(ub95, 6) if ub95 is not None else None,
             "fB_mle": round(fB_from_fE(f_mle, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6),
-            "fB_ub90_onesided": round(fB_from_fE(ub90, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6),
-            "fB_ub95_onesided": round(fB_from_fE(ub95, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6),
+            "fB_ub90_onesided": round(fB_from_fE(ub90, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6) if ub90 is not None else None,
+            "fB_ub95_onesided": round(fB_from_fE(ub95, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6) if ub95 is not None else None,
         }
 
     # Parametric bootstrap calibration of LRT for H0: f_E = 0 (sim baseline mu_K = log10(0.786))
@@ -754,25 +861,43 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
     exp_gt_2p08 = 17.0 * float(stats.norm.sf((edges_a[8] - mu0_sim) / sd_null_sim))
     exp_gt_3p51 = 17.0 * float(stats.norm.sf((edges_a[9] - mu0_sim) / sd_null_sim))
 
-    # Tong+2019 intermittent coherent packet contamination bound:
-    # At k_perp rho_i = 7.1 (Chen+2013 Fig. 1), dB_K/B0 = 0.026.
-    # Tong+2019: p_occ = 13700/801527 = 0.017092 (for >16 Hz, P_B > 3 P_g, B_w/B_0 < 0.02).
+    # Conditional coherent-packet sensitivity scenario using Tong et al. (2019) reference numbers:
+    # At k_perp rho_i = 7.1 (Chen+2013 Fig. 1), dB_K/B0 = 0.026, beta_i = beta_e = 1.96 (c_K = 1.96/2.96).
+    # IMPORTANT: Tong+2019's p_occ = 13700/801527 = 0.017092 selects intense (P_B > 3 P_g) quasi-parallel
+    # packets in 16-300 Hz ONLY (excluding 8 Hz and everything in 2.5-16 Hz), and B_w is an 8-s average
+    # over 16-300 Hz. It is NOT a measured duty cycle or upper bound for Chen+2013's 2.5-7.5 Hz band.
+    # Also strictly distinguish:
+    #   (a) Mean of per-interval packet fractions:  d * fE_cond = d * rho_WK / (1 + rho_WK)
+    #   (b) Interval-integrated energy share (additive packet on constant E_K): d * rho_WK / (1 + d * rho_WK)
     dB_K = 0.026
+    cK_fig1 = 1.96 / 2.96
     p_occ_t19 = 13700.0 / 801527.0
+    duty_sweep = [0.005, p_occ_t19, 0.05, 0.10, 0.25]
     packet_bounds = []
     for bw_b0 in [0.005, 0.01, 0.015, 0.02]:
-        # Conditional single-active-interval energy fraction (if packet power overlaps 2.5-7.5 Hz band)
-        # E_W / E_K = (bw^2) / ((1 + r_K) * dB_K^2 / (1 + c_K r_K)) = (1+c_K r_K)/(1+r_K) * (bw/dB_K)^2
-        ratio_EK = ((1.0 + 0.662 * 0.786) / (1.0 + 0.786)) * (bw_b0 / dB_K)**2
-        fE_cond = ratio_EK / (1.0 + ratio_EK)
-        # Ensemble-average energy fraction weighted by 1.71% duty cycle
-        fE_avg = p_occ_t19 * fE_cond
-        R_cond = R_obs_from_fE(fE_cond, 0.786, 0.0, 0.662, 0.0, 1.96, 0.0)
+        # E_W_pkt / E_K = (1 + c_K * r_K) / (1 + r_K) * (B_w / dB_K)^2  (assuming c_W = 0, r_W = 0, kde = 0)
+        rho_WK = ((1.0 + cK_fig1 * 0.786) / (1.0 + 0.786)) * (bw_b0 / dB_K)**2
+        fE_cond = rho_WK / (1.0 + rho_WK)
+        R_cond = R_obs_from_fE(fE_cond, 0.786, 0.0, cK_fig1, 0.0, 1.96, 0.0)
+        mean_frac_ref = p_occ_t19 * fE_cond
+        F_E_int_ref = (p_occ_t19 * rho_WK) / (1.0 + p_occ_t19 * rho_WK)
+        by_duty = []
+        for d_val in duty_sweep:
+            by_duty.append({
+                "duty_cycle": round(d_val, 6),
+                "mean_of_packet_fractions": round(d_val * fE_cond, 6),
+                "F_E_integrated_energy_share": round((d_val * rho_WK) / (1.0 + d_val * rho_WK), 6),
+            })
         packet_bounds.append({
+            "conditional_scenario": True,
             "Bw_over_B0": bw_b0,
-            "fE_conditional_if_overlapping": round(fE_cond, 5),
-            "R_obs_conditional_if_overlapping": round(R_cond, 5),
-            "fE_ensemble_avg_duty_1p71pct": round(fE_avg, 6),
+            "rho_EW_over_EK_active": round(rho_WK, 6),
+            "fE_active_full_interval": round(fE_cond, 5),
+            "R_obs_active_full_interval": round(R_cond, 5),
+            "assumed_duty_ref_t19_gt16Hz": round(p_occ_t19, 6),
+            "mean_of_packet_fractions_at_duty": round(mean_frac_ref, 6),
+            "F_E_integrated_at_duty": round(F_E_int_ref, 6),
+            "by_assumed_duty_cycle": by_duty,
         })
 
     # Exact Fisher information / CRLB sample-size requirements (r_W = 0, kde = 0, r_K = 0.786)
@@ -799,6 +924,16 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "seed": SEED,
+        "model_assumptions": {
+            "common_fE_W_across_intervals": True,
+            "fixed_mode_polarizations_and_energy_weights": True,
+            "centered_log10_normal_scatter_zero_bias": True,
+            "binned_censored_multinomial_N17": True,
+            "tong2019_packet_scenario_conditional_only": True,
+            "tong2019_band_selection_Hz": [16.0, 300.0],
+            "tong2019_excluded_first_channel_Hz": 8.0,
+            "chen2013_analysis_band_Hz": [2.5, 7.5],
+        },
         "eps_reconstruction": {
             "sw_n": int(len(vals_a)),
             "sw_mean_log10_R": round(mu_a, 6),
@@ -995,22 +1130,22 @@ def primary_source_audit() -> dict[str, list[dict[str, str]]]:
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
                 "location": "p. 2, col. 1 (unmagnetized-ion whistler damping rate)",
-                "finding": "Printed gamma/omega_0 = -2*sqrt(pi)*beta_i^-1*x*exp(-x^2) with x = k_par*d_i/sqrt(beta_i) is exactly 2x the linear amplitude damping rate -sqrt(pi)*beta_i^-1*x*exp(-x^2) (it matches the power damping rate 2*gamma/omega_0).",
+                "finding": "Linearizing the exact 3x3 unmagnetized-ion + isothermal-electron determinant around W_0 = K*K_z (where x_Chen = K_z/sqrt(beta_i) = W_0/(K*sqrt(beta_i))) gives gamma/omega_0 = -(sin^2(theta) + beta_i/K^2)*sqrt(pi)*beta_i^-1*x_Chen*exp(-x_Chen^2), half the printed -2*sqrt(pi)*beta_i^-1*x*exp(-x^2) (which equals the power damping rate 2*gamma/omega_0). Retaining the real cold-ion shift W_r^2 = (K_z^2+1)*(K^2+1) adds 1/beta_i to x_r^2, suppressing the solved damping rate by ~exp(-1/beta_i) relative to the formula at x_Chen; the C++17 benchmark matches the half-printed formula at the solved phase speed x_r.",
             },
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
                 "location": "p. 2, col. 1 (whistler density ratio <= 0.03)",
-                "finding": "Unnormalized (dn/n0)^2/(dB/B0)^2 ~ 0.5*(k_par*d_i)^-4 at x=2, beta_i=1 gives 0.03125; however the normalized kinetic Alfven ratio r_W = dn_tilde^2/db_perp_tilde^2 includes alpha*(1+alpha)*(1+c_W), raising r_W to 0.086-0.40 in full VM/unmagnetized solutions across Chen+2013's beta range.",
+                "finding": "Unnormalized (dn/n0)^2/(dB/B0)^2 ~ 0.5*(k_par*d_i)^-4 at x=2, beta_i=1 gives 0.03125; however the normalized kinetic Alfven ratio r_W = dn_tilde^2/db_perp_tilde^2 includes alpha*(1+alpha)*(1+c_W), yielding 0.125 (naive, bi=be=1, c_W=1), 0.2399-0.4012 (unmagnetized-ion), and up to 0.5699 (beta=1.96, 70 deg) and 0.7069 (beta_i=3.7, beta_e=5.5, 60 deg) in full magnetized VM.",
             },
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
                 "location": "p. 3, Fig. 2(a)-(d) (comparison.eps) and Table I",
-                "finding": "Exact PostScript vector extraction recovers N=17 solar wind counts [0,1,0,1,4,3,2,3,1,2,0], N=56 sim counts [0,6,4,6,11,9,10,6,4,0,0], geom means 0.741 vs 0.75 and 0.7869 vs 0.786, log10 SD ratio 26.59 vs printed 26 (linear SD ratio is 42.37), and Pearson r = 0.463 (p=0.0613) and 0.521 (p=3.8e-5) vs Table I 0.46 and 0.52.",
+                "finding": "Exact PostScript vector extraction recovers N=17 solar wind counts [0,1,0,1,4,3,2,3,1,2,0], N=56 sim counts [0,6,4,6,11,9,10,6,4,0,0], geom means 0.7419 vs 0.75 and 0.78694 vs 0.786, log10 SD ratio 26.57 vs printed 26 (linear SD ratio is 42.39), and Pearson r = 0.4630 (p=0.0613) and 0.5211 (p=3.83e-5) vs Table I 0.46 and 0.52.",
             },
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
                 "location": "p. 3, col. 2 (critical-balance angle)",
-                "finding": "arctan(7.1/sqrt(2*1.96)) = 74.416 deg (printed rounded to 75 deg); strong KAW angle arctan(1/0.026) = 88.511 deg (printed 88.5 deg); k_par*rho_i = 0.1846 (printed 0.18).",
+                "finding": "arctan(7.1/sqrt(2*1.96)) = 74.418 deg (printed rounded to 75 deg); strong KAW angle arctan(1/0.026) = 88.511 deg (printed 88.5 deg); k_par*rho_i = 0.1846 (printed 0.18).",
             },
             {
                 "source": "arXiv:1905.08958v1 (Tong, Vasko, Artemyev, Bale, Mozer, ApJ 878, 41 (2019))",
@@ -1098,8 +1233,13 @@ def main() -> None:
     print("  Panel c r:", st["eps_reconstruction"]["panel_c_pearson_r"], "p:", st["eps_reconstruction"]["panel_c_p_twosided"])
     print("  Panel d r:", st["eps_reconstruction"]["panel_d_pearson_r"], "p:", st["eps_reconstruction"]["panel_d_p_twosided"])
     for k, v in st["profile_likelihood_bounds"].items():
-        print(f"  [{k}] fE_mle={v['fE_mle']:.4f}, ub90={v['fE_ub90_onesided']:.4f}, ub95={v['fE_ub95_onesided']:.4f}, "
-              f"fB_ub95={v['fB_ub95_onesided']:.4f}, LRT={v['lrt_2dnll']:.4f}")
+        ub95_s = f"{v['fE_ub95_onesided']:.4f}" if v["fE_ub95_onesided"] is not None else "unconstrained"
+        ub90_s = f"{v['fE_ub90_onesided']:.4f}" if v["fE_ub90_onesided"] is not None else "unconstrained"
+        fB95_s = f"{v['fB_ub95_onesided']:.4f}" if v["fB_ub95_onesided"] is not None else "unconstrained"
+        lrt1_s = f"{v['lrt_at_f1_2dnll']:.4f}" if v["lrt_at_f1_2dnll"] is not None else "inf"
+        print(f"  [{k}] R(1)={v['R_obs_at_f1']:.4f}, fE_mle={v['fE_mle']:.4f}, ub90={ub90_s}, ub95={ub95_s}, "
+              f"fB_ub95={fB95_s}, LRT={v['lrt_2dnll']:.4f}, 2dNLL(1)={lrt1_s}")
+    print("  Tong+2019 conditional packet scenario (d=1.71% ref):", st["tong2019_packet_bounds"])
     print("  Bootstrap LRT:", st["bootstrap_lrt"])
     print("  CRLB N17:", st["crlb_and_sample_sizes"])
     print("  mpmath cross-check:", certs["mpmath_crosscheck"])

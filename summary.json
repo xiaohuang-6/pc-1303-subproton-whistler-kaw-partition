@@ -1,5 +1,6 @@
 {
-  "arb_80dps_certs_ok": 13,
+  "arb_80dps_certs_ok": 15,
+  "arb_rounded_containment_ok": 36,
   "audit_checked_by_calculation": 9,
   "audit_manual_reading_only": 5,
   "cpp_hall_comp_max_err": 2.22e-16,
@@ -8,15 +9,19 @@
   "cpp_whistler_vm_ok": 27,
   "cpp_whistler_vm_total": 27,
   "crlb_mde95_N17": 0.242262,
+  "fE_ub95_b1p96_70deg": 0.67455,
+  "fE_ub95_b3p7_60deg": null,
   "fE_ub95_rW0": 0.272394,
   "fE_ub95_rW0p25": 0.389356,
   "manifest_files_ok": 15,
   "mpmath_kaw_rel_err": 9.046876e-14,
   "mpmath_whistler_rel_err": 2.269331e-14,
   "p_boot_2k_cens": 0.414293,
+  "packet_F_E_int_Bw0p02_d1p71pct": 0.008537,
+  "packet_mean_fE_Bw0p02_d1p71pct": 0.005726,
   "problem": "PC-001303",
   "scope": "partial result",
   "sd_log10_ratio": 26.5746,
   "sw_geom_mean": 0.74186,
-  "sympy_identities_ok": 12
+  "sympy_identities_ok": 16
 }

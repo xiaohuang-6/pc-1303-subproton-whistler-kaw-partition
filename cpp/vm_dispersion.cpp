@@ -646,8 +646,11 @@ int main() {
             UnmagEval ev = build_unmag(W, c.Kp, c.Kz, c.bi, c.be);
             ModeMetrics mm = extract_metrics(ev.D, ev.ei, ev.ee, W, c.Kp, c.Kz, c.bi, c.be);
             double x_r = W.real() / (K * std::sqrt(c.bi));
+            double x_chen = c.Kz / std::sqrt(c.bi);
             double g_chen = -2.0 * SQRT_PI / c.bi * x_r * std::exp(-x_r * x_r);
             double g_exact_asym = 0.5 * g_chen;
+            double g_exact_x_chen = -SQRT_PI / c.bi * x_chen * std::exp(-x_chen * x_chen);
+            double g_exact_x_chen_shifted = g_exact_x_chen * std::exp(-1.0 / c.bi);
             double g_over_w = W.imag() / W.real();
             double alpha = 0.5 * (c.bi + c.be);
             double cK_asym = alpha / (1.0 + alpha);
@@ -658,10 +661,13 @@ int main() {
                       << ", \"beta_e\": " << fmt(c.be)
                       << ", \"ok\": " << (ok && mm.ok ? "true" : "false")
                       << ", \"x_r\": " << fmt(x_r)
+                      << ", \"x_chen\": " << fmt(x_chen)
                       << ", \"W_over_KKz\": " << fmt(W.real() / (K * c.Kz))
                       << ", \"gamma_over_omega\": " << fmt(g_over_w)
                       << ", \"chen_gamma_over_omega\": " << fmt(g_chen)
                       << ", \"ratio_to_half_chen\": " << fmt(g_over_w / g_exact_asym)
+                      << ", \"ratio_to_half_chen_at_x_chen\": " << fmt(g_over_w / g_exact_x_chen)
+                      << ", \"ratio_to_half_chen_at_x_chen_exp_inv_bi\": " << fmt(g_over_w / g_exact_x_chen_shifted)
                       << ", \"dn2_over_B2\": " << fmt(mm.dn2_over_B2)
                       << ", \"chen_0p5_Kz_m4\": " << fmt(0.5 * std::pow(c.Kz, -4.0))
                       << ", \"r_W_norm\": " << fmt(mm.r_norm)
@@ -771,7 +777,7 @@ int main() {
     // 5. Cold Hall-MHD / EMHD compressibility verification vs Chen & Boldyrev (2017) Eq. (B18)
     std::cout << "  \"cold_hall_mhd_compressibility\": [\n";
     {
-        std::vector<double> thetas = {0.0, 15.0, 30.0, 45.0, 60.0, 74.416, 80.0, 88.5};
+        std::vector<double> thetas = {0.0, 15.0, 30.0, 45.0, 60.0, 74.418, 80.0, 88.5};
         double K = 10.0;
         for (size_t idx = 0; idx < thetas.size(); ++idx) {
             double th = thetas[idx] * PI / 180.0;
