@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""26/26 adversarial tamper suite for PC-1303 verifier and manifest.
+"""29/29 adversarial tamper suite for PC-1303 verifier and manifest.
 
 Each test mutates a single certificate, physical assumption, EPS bin count,
 audit field, rounded Arb value, conditional-packet invariant, or manifest digest
@@ -252,7 +252,32 @@ def main() -> None:
         V.verify_cpp_solver(cpp_bad, run_live=False)
     expect_err("26_cpp_x_chen_shift", t26, "unmag damping shift at x_chen mismatch")
 
-    print("TAMPER_TESTS_REJECTED=26/26")
+    # 27. Bias-adjusted headline 95% UB tampered too tight
+    def t27():
+        c = copy.deepcopy(certs)
+        c["statistics"]["bias_adjusted_profile_bounds"]["sim_rK0p786_rW0_mid"]["conservative"]["fE_ub95_onesided"] = 0.272
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("27_bias_adjusted_ub95", t27, "Bias-adjusted profile 95% UB check failed")
+
+    # 28. Cold-ion x_r^2 - x_Chen^2 symbolic shift tampered
+    def t28():
+        c = copy.deepcopy(certs)
+        c["sympy_proofs"]["thm2_cold_ion_xr2_minus_xc2"] = "0"
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("28_cold_ion_xr2_shift", t28, "Theorem 2 cold-ion x_r^2 - x_Chen^2 mismatch")
+
+    # 29. Arb rounding containment tampered to omit exp(-1/beta_i) at x_Chen
+    def t29():
+        c = copy.deepcopy(certs)
+        c["arb_80dps"]["rounded_report_checks"]["damp_xc_exp_inv_bi1"] = {
+            "rounded": "-0.064927249",
+            "dp": 9,
+            "interval": ["-0.0649272495", "-0.0649272485"],
+        }
+        V.run_verification(c, check_manifest_flag=False, run_cpp_live=False)
+    expect_err("29_arb_damp_xc_exp", t29, "arb rounding containment failed")
+
+    print("TAMPER_TESTS_REJECTED=29/29")
 
 
 if __name__ == "__main__":

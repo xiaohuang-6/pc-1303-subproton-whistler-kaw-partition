@@ -1,6 +1,6 @@
 {
-  "arb_80dps_certs_ok": 15,
-  "arb_rounded_containment_ok": 36,
+  "arb_80dps_certs_ok": 18,
+  "arb_rounded_containment_ok": 41,
   "audit_checked_by_calculation": 9,
   "audit_manual_reading_only": 5,
   "cpp_hall_comp_max_err": 2.22e-16,
@@ -12,6 +12,9 @@
   "fE_ub95_b1p96_70deg": 0.67455,
   "fE_ub95_b3p7_60deg": null,
   "fE_ub95_rW0": 0.272394,
+  "fE_ub95_rW0_bias_base": 0.33093,
+  "fE_ub95_rW0_bias_cons": 0.351341,
+  "fE_ub95_rW0_bias_opt": 0.302826,
   "fE_ub95_rW0p25": 0.389356,
   "manifest_files_ok": 15,
   "mpmath_kaw_rel_err": 9.046876e-14,
@@ -23,5 +26,5 @@
   "scope": "partial result",
   "sd_log10_ratio": 26.5746,
   "sw_geom_mean": 0.74186,
-  "sympy_identities_ok": 16
+  "sympy_identities_ok": 18
 }

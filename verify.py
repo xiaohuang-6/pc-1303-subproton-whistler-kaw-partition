@@ -254,6 +254,18 @@ def verify_sympy_proofs(sp_certs: dict[str, str]) -> int:
         raise RuntimeError("Theorem 2 exact determinant damping mismatch")
     if sp.simplify(sp.sympify(sp_certs["thm2_unmag_ion_gamma_over_omega"], locals={"gi_s": gi_s, "bi_s": bi_s}) - (-gi_s / bi_s)) != 0:
         raise RuntimeError("Theorem 2 unmagnetized-ion damping factor mismatch")
+    # Cold-ion-shifted linearization and exact x_r^2 - x_Chen^2 -> 1/beta_i
+    gr_s = sp.Symbol("gr_s", positive=True)
+    dc1_dW2_c = sp.simplify(sp.diff(c1_unmag, W2_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold}))
+    dc1_deiL_c = sp.simplify(sp.diff(c1_unmag, eiL_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold}))
+    dc1_deiT_c = sp.simplify(sp.diff(c1_unmag, eiT_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold}))
+    gam_cold_c = sp.factor(-sp.Rational(1, 2) * (dc1_deiL_c * (2 * W2_cold / (K2_s * bi_s) * gr_s) + dc1_deiT_c * gr_s) / (dc1_dW2_c * W2_cold))
+    gam_cold_inf = sp.simplify(sp.limit(gam_cold_c, Kp_s, sp.oo))
+    if sp.simplify(gam_cold_inf - (-gr_s / bi_s)) != 0 or sp.simplify(sp.sympify(sp_certs["thm2_cold_ion_gam_kp_inf"], locals={"gr_s": gr_s, "bi_s": bi_s}) - (-gr_s / bi_s)) != 0:
+        raise RuntimeError("Theorem 2 cold-ion damping limit mismatch")
+    xr2_shift = sp.factor(sp.simplify(W2_cold / (K2_s * bi_s) - Kz_s**2 / bi_s))
+    if sp.simplify(sp.sympify(sp_certs["thm2_cold_ion_xr2_minus_xc2"], locals={"Kp_s": Kp_s, "Kz_s": Kz_s, "bi_s": bi_s}) - xr2_shift) != 0 or sp.simplify(sp.limit(xr2_shift, Kp_s, sp.oo) - 1 / bi_s) != 0:
+        raise RuntimeError("Theorem 2 cold-ion x_r^2 - x_Chen^2 mismatch")
 
     # Packet mean of fractions vs interval-integrated energy share
     pkt_diff_ex = sp.factor(sp.simplify(d_s * rho_s / (1 + d_s * rho_s) - d_s * rho_s / (1 + rho_s)))
@@ -264,7 +276,7 @@ def verify_sympy_proofs(sp_certs: dict[str, str]) -> int:
     bp, kap = sp.symbols("bp kap", positive=True)
     if sp.simplify(sp.sympify(sp_certs["vkm19_disc_par"], locals={"bp": bp, "kap": kap}) - (1 - kap * bp / 2)**2) != 0:
         raise RuntimeError("Verscharen+2019 parallel crossing check failed")
-    return 16
+    return 18
 
 
 def check_arb_rounding(label: str, val: flint.arb, entry: dict[str, Any]) -> None:
@@ -304,9 +316,17 @@ def verify_arb_certs(ac: dict[str, Any]) -> tuple[int, int]:
     df = ac["damping_factor_check_x2_bi1"]
     x2 = arb(2)
     g_ex = -pi.sqrt() * x2 * (-x2**2).exp()
+    g_xc_exp = g_ex * (-arb(1)).exp()
+    xr_cold_2 = (x2**2 + 1).sqrt()
+    g_xr_cold = -pi.sqrt() * xr_cold_2 * (-(x2**2 + 1)).exp()
+    rat_xc_exp = (arb(2) * g_ex) / g_xc_exp
+    rat_xr_cold = (arb(2) * g_ex) / g_xr_cold
     exp_bi1 = (-arb(1)).exp()
     exp_bi2 = (-arb(1) / arb(2)).exp()
     check_arb_ball("exact_unmag_coeff_minus1", df["exact_unmag_coeff_minus1"], g_ex)
+    check_arb_ball("damp_xc_exp_inv_bi1", df["damp_xc_exp_inv_bi1"], g_xc_exp)
+    check_arb_ball("damp_xr_cold_x2_bi1", df["damp_xr_cold_x2_bi1"], g_xr_cold)
+    check_arb_ball("ratio_printed_over_xc_exp", df["ratio_printed_over_xc_exp"], rat_xc_exp)
     check_arb_ball("chen13_printed_coeff_minus2", df["chen13_printed_coeff_minus2"], arb(2) * g_ex)
     check_arb_ball("exp_minus_inv_bi1", df["exp_minus_inv_bi1"], exp_bi1)
     check_arb_ball("exp_minus_inv_bi2", df["exp_minus_inv_bi2"], exp_bi2)
@@ -371,6 +391,11 @@ def verify_arb_certs(ac: dict[str, Any]) -> tuple[int, int]:
         "tan_crit": tan_crit,
         "chi_W_at_theta_max": chi_W,
         "exact_unmag_coeff_minus1": g_ex,
+        "damp_xc_exp_inv_bi1": g_xc_exp,
+        "damp_xr_cold_x2_bi1": g_xr_cold,
+        "xr_cold_x2_bi1": xr_cold_2,
+        "ratio_printed_over_xc_exp": rat_xc_exp,
+        "ratio_printed_over_xr_cold": rat_xr_cold,
         "chen13_printed_coeff_minus2": arb(2) * g_ex,
         "exp_minus_inv_bi1": exp_bi1,
         "exp_minus_inv_bi2": exp_bi2,
@@ -407,7 +432,7 @@ def verify_arb_certs(ac: dict[str, Any]) -> tuple[int, int]:
         raise RuntimeError(f"arb rounding key set mismatch: {sorted(rrc.keys())}")
     for k, val in expected_rounded.items():
         check_arb_rounding(k, val, rrc[k])
-    return 15, len(expected_rounded)
+    return 18, len(expected_rounded)
 
 
 def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str, Any]:
@@ -516,10 +541,39 @@ def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str,
         if not (row["F_E_integrated_at_duty"] > row["mean_of_packet_fractions_at_duty"]):
             raise RuntimeError("Packet mean vs integrated energy share mismatch: expected integrated > mean")
 
+    # Bias-adjusted headline profile-likelihood bounds check (Rev-2 Point 1)
+    bab = st["bias_adjusted_profile_bounds"]
+    mu0_sim = math.log10(0.786)
+    bab_r0 = bab["sim_rK0p786_rW0_mid"]
+    prev_ub = -1.0
+    for bl_name in ("zero_bias", "optimistic", "baseline", "conservative"):
+        rec_b = bab_r0[bl_name]
+        b_dex = rec_b["bias_dex"]
+        if bl_name != "zero_bias":
+            exp_bd = st["nonlinear_error_propagation_mc"]["results"][bl_name]["mean_log10_R"] - mu0_sim
+            if abs(b_dex - exp_bd) > 2e-5:
+                raise RuntimeError(f"Bias dex mismatch for {bl_name}: {b_dex} vs {exp_bd}")
+        f_b = rec_b["fE_ub95_onesided"]
+        R_b = (0.786 * (1.0 - f_b)) / (1.0 + 0.786 * f_b)
+        rb = optimize.minimize_scalar(lambda s: nll(math.log10(R_b) + b_dex, s), bounds=(0.05, 1.5), method="bounded")
+        if abs(2.0 * (float(rb.fun) - rec_b["nll_min"]) - q95) > 0.03:
+            raise RuntimeError(f"Bias-adjusted profile 95% UB check failed for {bl_name}")
+        if not (f_b > prev_ub):
+            raise RuntimeError(f"Bias-adjusted UB monotonicity failed at {bl_name}: {f_b} <= {prev_ub}")
+        prev_ub = f_b
+
+    # Verify fE-dependent nonlinear bias MC entries exist and exceed zero-bias bound
+    fmc = bab["fE_dependent_mc_rW0"]
+    for bl_name in ("optimistic", "baseline", "conservative"):
+        u_dep = fmc[bl_name]["profile_bound"]["fE_ub95_onesided"]
+        if not (u_dep > bab_r0["zero_bias"]["fE_ub95_onesided"]):
+            raise RuntimeError(f"fE-dependent bias UB unexpectedly <= zero-bias for {bl_name}: {u_dep}")
+
     # Model assumptions disclosure check
     ma = st.get("model_assumptions", {})
     for req_k in ("common_fE_W_across_intervals", "fixed_mode_polarizations_and_energy_weights",
-                  "centered_log10_normal_scatter_zero_bias", "tong2019_packet_scenario_conditional_only"):
+                  "centered_log10_normal_scatter_zero_bias", "calibration_bias_sensitivity_reported",
+                  "tong2019_packet_scenario_conditional_only"):
         if ma.get(req_k) is not True:
             raise RuntimeError(f"model_assumptions missing required disclosure: {req_k}")
 
@@ -533,6 +587,9 @@ def verify_statistics(st: dict[str, Any], eps_data: dict[str, Any]) -> dict[str,
         "sw_geom_mean": rec["sw_geom_mean"],
         "sd_log10_ratio": rec["sd_log10_ratio_sw_over_sim"],
         "fE_ub95_rW0": ub_r0,
+        "fE_ub95_rW0_bias_opt": bab_r0["optimistic"]["fE_ub95_onesided"],
+        "fE_ub95_rW0_bias_base": bab_r0["baseline"]["fE_ub95_onesided"],
+        "fE_ub95_rW0_bias_cons": bab_r0["conservative"]["fE_ub95_onesided"],
         "fE_ub95_rW0p25": ub_rw,
         "fE_ub95_b1p96_70deg": st["profile_likelihood_bounds"]["sim_rK0p786_rW0p570_b1p96_70deg"]["fE_ub95_onesided"],
         "fE_ub95_b3p7_60deg": p_hi60["fE_ub95_onesided"],
@@ -604,6 +661,9 @@ def run_verification(
         "fE_ub95_b1p96_70deg": stat_info["fE_ub95_b1p96_70deg"],
         "fE_ub95_b3p7_60deg": stat_info["fE_ub95_b3p7_60deg"],
         "fE_ub95_rW0": stat_info["fE_ub95_rW0"],
+        "fE_ub95_rW0_bias_base": stat_info["fE_ub95_rW0_bias_base"],
+        "fE_ub95_rW0_bias_cons": stat_info["fE_ub95_rW0_bias_cons"],
+        "fE_ub95_rW0_bias_opt": stat_info["fE_ub95_rW0_bias_opt"],
         "fE_ub95_rW0p25": stat_info["fE_ub95_rW0p25"],
         "manifest_files_ok": manifest_ok,
         "mpmath_kaw_rel_err": certs["mpmath_crosscheck"]["kaw_sentinel_rel_err"],

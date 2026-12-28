@@ -13,8 +13,11 @@
 //   4. Full magnetized Vlasov-Maxwell KAW and oblique whistler dispersion roots,
 //      eigenpolarizations, normalized density-to-magnetic ratios r = dn_tilde^2 / db_perp_tilde^2,
 //      magnetic compressibilities c = db_z^2 / db_perp^2, and damping rates gamma / omega_r.
-//   5. Unmagnetized-ion + isothermal-electron oblique whistler benchmark verifying
-//      the exact factor-of-2 asymptotic damping law gamma/omega_0 = -sqrt(pi) beta_i^{-1} x exp(-x^2).
+//   5. Unmagnetized-ion + isothermal-electron oblique whistler benchmark checking
+//      amplitude damping against -sqrt(pi) beta_i^{-1} x_r exp(-x_r^2) at solved x_r
+//      and against -sqrt(pi) beta_i^{-1} x_Chen exp(-x_Chen^2 - 1/beta_i) at Chen's x_Chen
+//      (the printed -2 prefactor in Chen+2013 matches 2*gamma_amp/omega_0 in the massless-W_0 limit;
+//      Chen+2013 does not specify whether gamma denotes amplitude or power damping).
 //   6. Cold Hall-MHD oblique whistler compressibility c_W(theta) = sin^2(theta)/(1+cos^2(theta)).
 //
 // Output: deterministic JSON written to stdout (%.12e formatting for cross-host determinism).
@@ -618,8 +621,10 @@ int main() {
     std::cout << "  ],\n";
 
     // 3. Unmagnetized-ion + isothermal-electron oblique whistler benchmark:
-    //    Verifies the EXACT factor-of-2 discrepancy vs Chen+2013 p.2 gamma/omega_0 = -2 sqrt(pi) beta_i^-1 x exp(-x^2)
-    //    AND computes true r_W = delta_n_tilde^2 / delta_b_perp_tilde^2 vs raw 0.5 (k_z d_i)^-4!
+    //    Compares amplitude damping gamma_amp/omega_r against -sqrt(pi) beta_i^-1 x_r exp(-x_r^2) at solved x_r
+    //    and against -sqrt(pi) beta_i^-1 x_Chen exp(-x_Chen^2 - 1/beta_i) at Chen+2013's x_Chen = K_z/sqrt(beta_i)
+    //    (printed -2 prefactor equals 2*gamma_amp/omega_0 in the massless-W_0 limit; power vs amplitude convention
+    //    is not stated explicitly in Chen+2013), AND computes true r_W vs raw 0.5 (k_z d_i)^-4!
     std::cout << "  \"whistler_unmag_benchmark\": [\n";
     {
         struct WCase { double Kp; double Kz; double bi; double be; };

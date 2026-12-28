@@ -47,3 +47,17 @@
    - Caught and fixed `math.log10(0.0)` at `f_E = 1.0` when `r_W = 0.0` in `generate_certificates.py` profile-likelihood scan (`nll = +inf`, `lrt_at_f1_2dnll = None`).
    - Expanded `tamper_test.py` from `20/20` to `26/26` (adding `PYTHONOPTIMIZE=1`, Arb rounding containment, exact `3x3` det damping, high-$\beta$ `60°` unconstrained bound, packet mean vs integrated share, and C++ `x_chen` shift).
    - Re-ran compute on dedicated Slurm CPU node (zero stderr) and full gate + fresh remote `clean-clone` replay.
+
+## Revision 2 (Addressing Reviewer Feedback on Issue #10999)
+1. **Calibration-bias-adjusted headline upper bounds (Rev-2 Point 1):**
+   - Added `bias_adjusted_profile_bounds` to `data/certificates.json` across both constant §7.4 upward Jensen/clipping shifts (`0.0, +0.02703, +0.05258, +0.07153` dex) and a self-consistent $f_{E,W}$-dependent nonlinear calibration-bias MC (`M=50,000` per grid point, separate RNG stream so §7.4 stays bit-identical).
+   - Headline `r_W=0, r_K=0.786` 95% UB moves from `27.2%` (zero bias) to `30.3% / 33.1% / 35.1%` (constant optimistic/baseline/conservative bias; `p_Wilks = 0.326 / 0.251 / 0.203`) and `29.1% / 30.9% / 34.3%` ($f_E$-dependent nonlinear MC bias; bias shrinks with $f_E$ as whistler $\delta\tilde{b}^2$ lowers clipping probability). High-$\beta$ `60°` VM remains unconstrained across all bias levels; `beta=1.96, 70°` widens to `74.9%–86.6%`.
+2. **Comparison to Chen et al. (2013) & consistent degeneracy range (Rev-2 Point 2):**
+   - Stated explicitly beside the headline bound (`proof.md` §7.2, `README.md`, issue body) that Chen et al. (2013) (`arXiv:1305.2950v1`, p. 3, col. 1) already say informally that whistler energy *"cannot generally be more than a few per cent"* and that our conditional bounds are much weaker.
+   - Replaced the stale `5–15%` phrase in `proof.md` and the issue body with our actual bound range (`27.2%–35.1%` cold/quasi-parallel through `67.5%–86.6%` oblique up to unconstrained/`>100%`).
+3. **Cold-ion $\exp(-1/\beta_i)$ included directly at $x_{\mathrm{Chen}}$ & factor-of-2 convention neutrality (Rev-2 Point 3):**
+   - Linearized the exact $3\times 3$ determinant directly around the cold-ion real root $W_r^2 = (K_z^2+1)(K^2+1)$ in SymPy (`sympy_identities_ok = 18`), verifying `x_r^2 - x_Chen^2 = (K_p^2 + 2 K_z^2 + 1)/(beta_i K^2) -> 1/beta_i` and `lim_{K_p->oo} gam_amp/omega_r = -sqrt(pi)*beta_i^-1*x_r*exp(-x_r^2) ~ -sqrt(pi)*beta_i^-1*x_Chen*exp(-x_Chen^2 - 1/beta_i)`.
+   - Added 80-dps Arb balls and half-ULP rounding checks (`arb_80dps_certs_ok = 18`, `arb_rounded_containment_ok = 41`): `-0.023885400` (`-sqrt(pi)*2*e^-5`), `-0.026704689` (`-sqrt(pi)*sqrt(5)*e^-5`), ratios `5.4366` and `4.8626`.
+   - Removed all claims calling the printed factor of 2 an "error" or "correction" (because `arXiv:1305.2950v1` does not state whether $\gamma$ denotes amplitude or power damping).
+   - Expanded `tamper_test.py` from `26/26` to `29/29` (adding bias-adjusted headline UB, cold-ion `x_r^2 - x_Chen^2`, and Arb `damp_xc_exp_inv_bi1` checks).
+   - Re-ran compute, gate, and fresh remote `clean-clone` replay on dedicated Slurm CPU nodes.

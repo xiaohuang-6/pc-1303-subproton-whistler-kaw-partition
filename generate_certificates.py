@@ -228,9 +228,21 @@ def symbolic_proofs() -> dict[str, str]:
     # Check finite-beta_e independence to leading order and K_perp >> K_z limit:
     assert sp.simplify(sp.diff(gam_full_x_chen, be_s)) == 0
     sol_gam_over_W = sp.simplify(gam_full_x_chen.subs(Kz_s, 0).subs(Kp_s, 10**6))
-    # Exact limit as Kp -> inf at fixed bi:
+    # Exact limit as Kp -> inf at fixed bi (massless-W_0 linearization):
     gam_kp_inf = sp.simplify(sp.limit(gam_full_x_chen, Kp_s, sp.oo))
     assert sp.simplify(gam_kp_inf - (-gi_s / bi_s)) == 0
+    # Cold-ion-shifted linearization around W_r^2 = (K_z^2 + 1)*(K^2 + 1) (Re eiL = Re eiT = -1, beta_e -> 0):
+    gr_s = sp.Symbol("gr_s", positive=True)
+    dc1_dW2_c = sp.simplify(sp.diff(c1_unmag, W2_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold_ion}))
+    dc1_deiL_c = sp.simplify(sp.diff(c1_unmag, eiL_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold_ion}))
+    dc1_deiT_c = sp.simplify(sp.diff(c1_unmag, eiT_s).subs({eiL_s: -1, eiT_s: -1, W2_s: W2_cold_ion}))
+    gam_cold_shifted = sp.factor(-sp.Rational(1, 2) * (dc1_deiL_c * (2 * W2_cold_ion / (K2_s * bi_s) * gr_s) + dc1_deiT_c * gr_s) / (dc1_dW2_c * W2_cold_ion))
+    gam_cold_kp_inf = sp.simplify(sp.limit(gam_cold_shifted, Kp_s, sp.oo))
+    assert sp.simplify(gam_cold_kp_inf - (-gr_s / bi_s)) == 0
+    # Exact x_r^2 - x_Chen^2 shift at the cold-ion root (limit Kp -> inf is 1/bi_s):
+    xr2_minus_xc2 = sp.factor(sp.simplify(W2_cold_ion / (K2_s * bi_s) - Kz_s**2 / bi_s))
+    assert sp.simplify(xr2_minus_xc2 - (Kp_s**2 + 2 * Kz_s**2 + 1) / (bi_s * K2_s)) == 0
+    assert sp.simplify(sp.limit(xr2_minus_xc2, Kp_s, sp.oo) - 1 / bi_s) == 0
 
     # Mean of per-interval packet fractions vs interval-integrated energy share (additive packet on constant E_K):
     #   mean_frac = d * rho / (1 + rho)
@@ -251,6 +263,8 @@ def symbolic_proofs() -> dict[str, str]:
         "thm2_unmag_ion_gamma_over_omega": str(gam_kp_inf),
         "thm2_unmag_c1_eiT0_residual": str(res_unmag_c1),
         "thm2_unmag_cold_ion_W2": str(W2_cold_ion),
+        "thm2_cold_ion_xr2_minus_xc2": str(xr2_minus_xc2),
+        "thm2_cold_ion_gam_kp_inf": str(gam_cold_kp_inf),
         "thm2_unmag_full_gamma_over_omega": str(gam_full_x_chen),
         "packet_integrated_minus_mean_frac": str(pkt_diff),
         "thm3_R_fB_r0": str(R_fB_r0),
@@ -288,10 +302,19 @@ def arb_certificates() -> dict[str, Any]:
     # Weak-whistler nonlinearity parameter chi_W = (dB/B0) / (k_par/k_perp) at theta_max
     chi_W_at_thetamax = dB_fig1 / tan_crit
 
-    # Chen+2013 p. 2 damping at x = 2, beta_i = 1 (printed -2 vs exact -1)
+    # Chen+2013 p. 2 damping at x_Chen = 2, beta_i = 1:
+    #   massless-W_0 amplitude rate: -sqrt(pi) * 2 * exp(-4)
+    #   leading cold-ion-shifted amplitude rate at x_Chen (includes exp(-1/beta_i)): -sqrt(pi) * 2 * exp(-5)
+    #   cold-ion-shifted rate with x_r = sqrt(x_Chen^2 + 1/beta_i) = sqrt(5) prefactor: -sqrt(pi) * sqrt(5) * exp(-5)
+    #   printed expression (2 * massless-W_0 amplitude rate): -2 * sqrt(pi) * 2 * exp(-4)
     x2 = arb(2)
     damp_printed_x2 = -arb(2) * sqrt_pi * x2 * (-x2**2).exp()
     damp_exact_x2 = -sqrt_pi * x2 * (-x2**2).exp()
+    damp_xc_exp_inv_bi1 = damp_exact_x2 * (-arb(1)).exp()
+    xr_cold_x2_bi1 = (x2**2 + 1).sqrt()
+    damp_xr_cold_x2_bi1 = -sqrt_pi * xr_cold_x2_bi1 * (-(x2**2 + 1)).exp()
+    ratio_printed_over_xc_exp = damp_printed_x2 / damp_xc_exp_inv_bi1
+    ratio_printed_over_xr_cold = damp_printed_x2 / damp_xr_cold_x2_bi1
     exp_minus_inv_bi1 = (-arb(1)).exp()
     exp_minus_inv_bi2 = (-arb(1) / arb(2)).exp()
     raw_dn2_B2_x2 = arb(1) / arb(2) * x2**(-4)
@@ -415,6 +438,11 @@ def arb_certificates() -> dict[str, Any]:
         "tan_crit": rcheck(tan_crit, "0.2789", 4),
         "chi_W_at_theta_max": rcheck(chi_W_at_thetamax, "0.0932", 4),
         "exact_unmag_coeff_minus1": rcheck(damp_exact_x2, "-0.064927249", 9),
+        "damp_xc_exp_inv_bi1": rcheck(damp_xc_exp_inv_bi1, "-0.023885400", 9),
+        "damp_xr_cold_x2_bi1": rcheck(damp_xr_cold_x2_bi1, "-0.026704689", 9),
+        "xr_cold_x2_bi1": rcheck(xr_cold_x2_bi1, "2.2361", 4),
+        "ratio_printed_over_xc_exp": rcheck(ratio_printed_over_xc_exp, "5.4366", 4),
+        "ratio_printed_over_xr_cold": rcheck(ratio_printed_over_xr_cold, "4.8626", 4),
         "chen13_printed_coeff_minus2": rcheck(damp_printed_x2, "-0.129854499", 9),
         "exp_minus_inv_bi1": rcheck(exp_minus_inv_bi1, "0.3679", 4),
         "exp_minus_inv_bi2": rcheck(exp_minus_inv_bi2, "0.6065", 4),
@@ -459,6 +487,10 @@ def arb_certificates() -> dict[str, Any]:
         "damping_factor_check_x2_bi1": {
             "chen13_printed_coeff_minus2": arb_cert(damp_printed_x2),
             "exact_unmag_coeff_minus1": arb_cert(damp_exact_x2),
+            "damp_xc_exp_inv_bi1": arb_cert(damp_xc_exp_inv_bi1),
+            "damp_xr_cold_x2_bi1": arb_cert(damp_xr_cold_x2_bi1),
+            "ratio_printed_over_xc_exp": arb_cert(ratio_printed_over_xc_exp),
+            "ratio_printed_over_xr_cold": arb_cert(ratio_printed_over_xr_cold),
             "exp_minus_inv_bi1": arb_cert(exp_minus_inv_bi1),
             "exp_minus_inv_bi2": arb_cert(exp_minus_inv_bi2),
             "raw_dn2_B2_0p5_x_m4": arb_cert(raw_dn2_B2_x2),
@@ -829,11 +861,121 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
             "budget": eb,
             "unphysical_neg_denom_frac": round(neg_frac, 6),
             "mean_log10_R": round(float(log10_R.mean()), 5),
+            "bias_dex_vs_mu0": round(float(log10_R.mean() - mu0_sim), 5),
             "sd_log10_R": round(float(log10_R.std(ddof=1)), 5),
             "fraction_of_observed_var": round(float((log10_R.std(ddof=1) / sd_a)**2), 4),
             "p_R_lt_0p25": round(float(np.mean(log10_R < math.log10(0.25))), 5),
             "p_R_gt_3p0": round(float(np.mean(log10_R > math.log10(3.0))), 5),
         }
+
+    # Calibration-bias-adjusted censored multinomial profile-likelihood bounds (addressing Rev-2 Point 1):
+    #   (A) Constant upward Jensen/clipping bias shifts from Section 7.4: mu(f_E) = log10(R_obs(f_E)) + bias_dex
+    #   (B) Self-consistent f_E-dependent nonlinear calibration-bias MC (separate RNG seed so Sec 7.4 stays invariant!)
+    bias_levels = {
+        "zero_bias": 0.0,
+        "optimistic": float(error_prop_results["optimistic"]["mean_log10_R"] - mu0_sim),
+        "baseline": float(error_prop_results["baseline"]["mean_log10_R"] - mu0_sim),
+        "conservative": float(error_prop_results["conservative"]["mean_log10_R"] - mu0_sim),
+    }
+
+    def run_profile_with_bias(sc: dict[str, Any], bias_fn) -> dict[str, Any]:
+        nlls = np.empty_like(f_grid)
+        sigs = np.empty_like(f_grid)
+        for idx, fE in enumerate(f_grid):
+            R_m = R_obs_from_fE(float(fE), sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"])
+            if R_m <= 0.0:
+                nlls[idx] = math.inf
+                sigs[idx] = math.nan
+                continue
+            mu_m = math.log10(R_m) + float(bias_fn(float(fE)))
+            s_opt, nll_opt = fit_sigma_given_mu(mu_m)
+            nlls[idx] = nll_opt
+            sigs[idx] = s_opt
+        best_i = int(np.argmin(nlls))
+        nll_min = float(nlls[best_i])
+        f_mle = float(f_grid[best_i])
+        nll_0 = float(nlls[0])
+        nll_1 = float(nlls[-1])
+        lrt_stat = float(2.0 * max(0.0, nll_0 - nll_min))
+        lrt_at_f1 = float(2.0 * max(0.0, nll_1 - nll_min)) if math.isfinite(nll_1) else None
+        p_wilks_b = 0.5 * float(stats.chi2.sf(lrt_stat, df=1)) if lrt_stat > 0 else 1.0
+        def ub_fn(q_crit: float) -> float | None:
+            target = nll_min + 0.5 * q_crit
+            for j in range(best_i, len(f_grid) - 1):
+                if math.isfinite(nlls[j + 1]) and nlls[j] <= target <= nlls[j + 1]:
+                    t = (target - nlls[j]) / (nlls[j + 1] - nlls[j])
+                    return float(f_grid[j] + t * (f_grid[j + 1] - f_grid[j]))
+            return None
+        ub90 = ub_fn(q90)
+        ub95 = ub_fn(q95)
+        return {
+            "fE_mle": round(f_mle, 6),
+            "sigma_at_mle": round(float(sigs[best_i]), 6),
+            "nll_at_f0": round(nll_0, 6),
+            "nll_min": round(nll_min, 6),
+            "lrt_2dnll": round(lrt_stat, 6),
+            "p_wilks_onesided": round(p_wilks_b, 6),
+            "lrt_at_f1_2dnll": round(lrt_at_f1, 6) if lrt_at_f1 is not None else None,
+            "unconstrained_on_unit_interval": ub95 is None,
+            "fE_ub90_onesided": round(ub90, 6) if ub90 is not None else None,
+            "fE_ub95_onesided": round(ub95, 6) if ub95 is not None else None,
+            "fB_ub95_onesided": round(fB_from_fE(ub95, sc["rK"], sc["rW"], sc["cK"], sc["cW"], sc["alpha"], sc["kde2"]), 6) if ub95 is not None else None,
+        }
+
+    bias_adjusted_bounds: dict[str, Any] = {"bias_dex_levels": {k: round(v, 5) for k, v in bias_levels.items()}}
+    sc_by_name = {s["name"]: s for s in scenarios}
+    for sname in ("sim_rK0p786_rW0_mid", "lin_rK1p0_rW0_mid", "sim_rK0p786_rW0p0445_b1p96_60deg",
+                  "sim_rK0p786_rW0p25_hibeta", "sim_rK0p786_rW0p40_hibeta_unmag",
+                  "sim_rK0p786_rW0p570_b1p96_70deg", "sim_rK0p786_rW0p707_b3p7_60deg"):
+        sc_cur = sc_by_name[sname]
+        per_bias = {}
+        for bl_name, b_dex in bias_levels.items():
+            rec_b = run_profile_with_bias(sc_cur, lambda _f, bd=b_dex: bd)
+            rec_b["bias_dex"] = round(b_dex, 5)
+            per_bias[bl_name] = rec_b
+        bias_adjusted_bounds[sname] = per_bias
+
+    # (B) Exact f_E-dependent nonlinear moment-calibration bias MC for sim_rK0p786_rW0_mid
+    #     (beta_i=beta_e=1.0, r_K=0.786, r_W=0, c_K=0.5, c_W=1.0, kde2=0; M=50,000 per grid point)
+    rng_bias = np.random.default_rng(SEED + 2)
+    fE_mc_grid = np.array([0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50])
+    sc_r0 = sc_by_name["sim_rK0p786_rW0_mid"]
+    fE_dep_mc: dict[str, Any] = {}
+    for bname, eb in err_budgets.items():
+        dB0_rel = np.exp(rng_bias.normal(0.0, eb["sig_B0"], M_mc))
+        dn0_rel = np.exp(rng_bias.normal(0.0, eb["sig_n0"], M_mc))
+        dTi_rel = np.exp(rng_bias.normal(0.0, eb["sig_Ti"], M_mc))
+        dTe_rel = np.exp(rng_bias.normal(0.0, eb["sig_Te"], M_mc))
+        dkn_rel = np.exp(rng_bias.normal(0.0, eb["sig_kn"], M_mc))
+        a_m = dn0_rel * 0.5 * (dTi_rel + dTe_rel) / (dB0_rel**2)
+        cK_m = a_m / (1.0 + a_m)
+        dn_scale = (a_m * (1.0 + a_m) / 2.0) * (dkn_rel / dn0_rel)**2
+        db_scale = 1.0 / (dB0_rel**2)
+        bias_curve = []
+        neg_curve = []
+        for fE in fE_mc_grid:
+            aK = 1.0 + 0.786
+            aW = 2.0  # (1 + cW)*(1 + 0) + 0
+            fp = (fE * aK) / (fE * aK + (1.0 - fE) * aW)
+            dn2_true = 0.786 * (1.0 - fp)
+            db2_true = (1.0 + 0.5 * 0.786) * (1.0 - fp) + 2.0 * fp
+            R_true = R_obs_from_fE(float(fE), 0.786, 0.0, 0.5, 1.0, 1.0, 0.0)
+            dn2_m = dn2_true * dn_scale
+            db2_m = db2_true * db_scale
+            denom_m = db2_m - cK_m * dn2_m
+            valid = denom_m > 0.0
+            l10R = np.log10(dn2_m[valid] / denom_m[valid])
+            bias_curve.append(round(float(l10R.mean() - math.log10(R_true)), 5))
+            neg_curve.append(round(float(np.mean(~valid)), 6))
+        bc_arr = np.array(bias_curve, dtype=float)
+        res_dep = run_profile_with_bias(sc_r0, lambda f_val, xg=fE_mc_grid, yg=bc_arr: float(np.interp(f_val, xg, yg)))
+        fE_dep_mc[bname] = {
+            "fE_grid": [float(x) for x in fE_mc_grid],
+            "bias_dex_curve": bias_curve,
+            "unphysical_neg_denom_curve": neg_curve,
+            "profile_bound": res_dep,
+        }
+    bias_adjusted_bounds["fE_dependent_mc_rW0"] = fE_dep_mc
 
     # Synthetic KAW + constant broadband whistler mixture table (using total observed dispersion sd_a_mle)
     # Also compute exact fraction of intervals with R < 0.25 and R < 0.15!
@@ -928,6 +1070,7 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
             "common_fE_W_across_intervals": True,
             "fixed_mode_polarizations_and_energy_weights": True,
             "centered_log10_normal_scatter_zero_bias": True,
+            "calibration_bias_sensitivity_reported": True,
             "binned_censored_multinomial_N17": True,
             "tong2019_packet_scenario_conditional_only": True,
             "tong2019_band_selection_Hz": [16.0, 300.0],
@@ -976,6 +1119,7 @@ def statistical_analysis(eps_data: dict[str, Any]) -> dict[str, Any]:
             "sim_free_sd_log10": round(sd_b_mle, 6),
         },
         "profile_likelihood_bounds": profile_results,
+        "bias_adjusted_profile_bounds": bias_adjusted_bounds,
         "bootstrap_lrt": {
             "B_fast_uncensored": B_boot,
             "B_exact_censored": B_cens,
@@ -1130,7 +1274,7 @@ def primary_source_audit() -> dict[str, list[dict[str, str]]]:
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
                 "location": "p. 2, col. 1 (unmagnetized-ion whistler damping rate)",
-                "finding": "Linearizing the exact 3x3 unmagnetized-ion + isothermal-electron determinant around W_0 = K*K_z (where x_Chen = K_z/sqrt(beta_i) = W_0/(K*sqrt(beta_i))) gives gamma/omega_0 = -(sin^2(theta) + beta_i/K^2)*sqrt(pi)*beta_i^-1*x_Chen*exp(-x_Chen^2), half the printed -2*sqrt(pi)*beta_i^-1*x*exp(-x^2) (which equals the power damping rate 2*gamma/omega_0). Retaining the real cold-ion shift W_r^2 = (K_z^2+1)*(K^2+1) adds 1/beta_i to x_r^2, suppressing the solved damping rate by ~exp(-1/beta_i) relative to the formula at x_Chen; the C++17 benchmark matches the half-printed formula at the solved phase speed x_r.",
+                "finding": "From the exact 3x3 unmagnetized-ion + isothermal-electron determinant, retaining the real cold-ion shift W_r^2 = (K_z^2+1)*(K^2+1) yields x_r^2 = x_Chen^2 + 1/beta_i + O((K_z^2+1)/(beta_i K^2)) and leading amplitude damping rate gamma_amp/omega_r ~ -sqrt(pi)*beta_i^-1*x_Chen*exp(-x_Chen^2 - 1/beta_i) for K_perp >> K_z >> 1, beta_e << 1 (-0.023885400 at x_Chen=2, beta_i=1; -0.026704689 with x_r=sqrt(5) prefactor). Without the cold-ion shift (massless W_0 = K*K_z), the amplitude rate is -sqrt(pi)*beta_i^-1*x_Chen*exp(-x_Chen^2) (-0.064927249). The printed expression -2*sqrt(pi)*beta_i^-1*x*exp(-x^2) (-0.129854499) equals the power damping rate 2*gamma_amp/omega_0 of the massless-W_0 limit; because arXiv:1305.2950v1 does not state whether gamma denotes amplitude or power damping, the factor of 2 is not classified as an error. C++17 matches half-printed at solved x_r (0.9919-1.0555) and at x_Chen after exp(-1/beta_i) (0.9223-1.0023).",
             },
             {
                 "source": "arXiv:1305.2950v1 (Chen, Boldyrev, Xia, Perez, PRL 110, 225002 (2013))",
@@ -1239,6 +1383,8 @@ def main() -> None:
         lrt1_s = f"{v['lrt_at_f1_2dnll']:.4f}" if v["lrt_at_f1_2dnll"] is not None else "inf"
         print(f"  [{k}] R(1)={v['R_obs_at_f1']:.4f}, fE_mle={v['fE_mle']:.4f}, ub90={ub90_s}, ub95={ub95_s}, "
               f"fB_ub95={fB95_s}, LRT={v['lrt_2dnll']:.4f}, 2dNLL(1)={lrt1_s}")
+    print("  Bias-adjusted headline bounds (sim_rK0p786_rW0_mid):", {k: v["fE_ub95_onesided"] for k, v in st["bias_adjusted_profile_bounds"]["sim_rK0p786_rW0_mid"].items()})
+    print("  fE-dependent bias MC bounds (rW=0):", {k: (v["bias_dex_curve"][0], v["bias_dex_curve"][-3], v["profile_bound"]["fE_ub95_onesided"]) for k, v in st["bias_adjusted_profile_bounds"]["fE_dependent_mc_rW0"].items()})
     print("  Tong+2019 conditional packet scenario (d=1.71% ref):", st["tong2019_packet_bounds"])
     print("  Bootstrap LRT:", st["bootstrap_lrt"])
     print("  CRLB N17:", st["crlb_and_sample_sizes"])
